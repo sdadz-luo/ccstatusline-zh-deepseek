@@ -76,6 +76,8 @@ interface ProbeOptions {
     nowMs: number;
     pathDir?: string;
     requiredFields?: string[];
+    // Probes the forced-refresh path the detached refresher uses.
+    forceRefresh?: boolean;
     responseBody?: string;
     responseHeaders?: Record<string, string>;
     statusCode?: number;
@@ -225,7 +227,7 @@ const fetchOnce = async () => {
     if (process.env.TEST_PROBE_TARGET === 'account-email') {
         return fetchAccountEmail();
     }
-    const usageData = await fetchUsageData({ requiredFields });
+    const usageData = await fetchUsageData({ requiredFields, forceRefresh: process.env.TEST_FORCE_REFRESH === '1' });
     if (process.env.TEST_PROBE_TARGET === 'usage-account-and-email') {
         return { account: await lookUpUsageAccount(), accountEmail: await fetchAccountEmail() };
     }
@@ -342,6 +344,9 @@ process.stdout.write(JSON.stringify({
         }));
 
         Object.assign(env, {
+            // Keep the probe deterministic: the detached refresher it would
+            // otherwise spawn runs outside the probe's request accounting.
+            CCSTATUSLINE_DISABLE_USAGE_BACKGROUND_REFRESH: '1',
             HOME: options.home,
             // os.homedir() prefers USERPROFILE on Windows; inheriting the
             // real one lets the probe escape into the user's actual home
@@ -349,6 +354,7 @@ process.stdout.write(JSON.stringify({
             USERPROFILE: options.home,
             PATH: options.pathDir ?? '/nonexistent',
             TEST_REQUIRED_FIELDS_JSON: JSON.stringify(options.requiredFields ?? []),
+            TEST_FORCE_REFRESH: options.forceRefresh ? '1' : '',
             TEST_NOW_MS: String(options.nowMs),
             TEST_REQUEST_MODE: options.mode ?? 'success',
             TEST_RESPONSE_BODY: options.responseBody ?? '',
@@ -631,16 +637,16 @@ describe('fetchUsageData error handling', () => {
 
             const failed = render(first, mode);
             expect(failed.first.sessionUsage).toBe(11);
-            expect(failed.requestCount).toBe(1);
+            // The expired cache is served without a synchronous request; the
+            // refresh (and any error it would record) happens detached.
+            expect(failed.requestCount).toBe(0);
             expect(failed.staleFallback).toEqual([true, true]);
-            const firstLock = fs.readFileSync(usageFilePath(first, 'lock'), 'utf8');
-            expect(parseLockContents(firstLock)?.error).toBe(mode === 'status' ? 'rate-limited' : 'timeout');
+            expect(failed.lockExists).toBe(false);
 
             const other = render(second, 'success');
             expect(other.first.sessionUsage).toBe(55);
             expect(other.requestCount).toBe(1);
             expect(other.lockExists).toBe(false);
-            expect(fs.readFileSync(usageFilePath(first, 'lock'), 'utf8')).toBe(firstLock);
             const stillBlocked = render(first, 'unexpected', refreshNow + 1000);
             expect(stillBlocked.first.sessionUsage).toBe(11);
             expect(stillBlocked.requestCount).toBe(0);
@@ -1717,6 +1723,20 @@ describe('fetchUsageData error handling', () => {
             const legacyHash = createHash('sha256').update('current-access-token').digest('hex').slice(0, 16);
             const { cacheFile, mtimeMs } = seedUsageCache(home, { sessionUsage: 5, tokenHash: legacyHash });
 
+            // The expired cache is served directly; the refresh the render
+            // schedules runs detached and is represented by the forced probe.
+            const stale = harness.runProbe({
+                claudeConfigDir: home.claudeConfig,
+                home: home.home,
+                mode: 'unexpected',
+                nowMs: mtimeMs + 200000,
+                pathDir: home.bin,
+                requiredFields: ['sessionUsage']
+            });
+
+            expect(stale.first.sessionUsage).toBe(5);
+            expect(stale.requestCount).toBe(0);
+
             const result = harness.runProbe({
                 claudeConfigDir: home.claudeConfig,
                 home: home.home,
@@ -1724,11 +1744,13 @@ describe('fetchUsageData error handling', () => {
                 nowMs: mtimeMs + 200000,
                 pathDir: home.bin,
                 requiredFields: ['sessionUsage'],
+                forceRefresh: true,
                 responseBody: successResponseBody
             });
 
             expect(result.first.sessionUsage).toBe(42);
-            expect(result.requestCount).toBe(1);
+            // The probe calls fetchUsageData twice; every forced call hits the API.
+            expect(result.requestCount).toBe(2);
             const cache = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) as Record<string, unknown>;
             const expectedToken = refreshToken || 'current-access-token';
             expect(cache.tokenHash).toBe(createHash('sha256').update(expectedToken).digest('hex').slice(0, 16));
@@ -2133,7 +2155,7 @@ describe('fetchUsageData error handling', () => {
         }
     });
 
-    it('reuses stale cached data during a numeric Retry-After backoff and retries after expiry', () => {
+    it('reuses stale cached data during a numeric Retry-After backoff and after it expires', () => {
         const harness = createProbeHarness();
 
         try {
@@ -2159,13 +2181,13 @@ describe('fetchUsageData error handling', () => {
                 statusCode: 429
             });
 
+            // The cache has expired: it is served directly, without a request
+            // and therefore without writing an error lock (the refresh that
+            // would record one runs detached).
             expect(rateLimitedResult.first).toEqual(successResult.first);
             expect(rateLimitedResult.second).toEqual(successResult.first);
-            expect(rateLimitedResult.requestCount).toBe(1);
-            expect(parseLockContents(rateLimitedResult.lockContents)).toEqual({
-                blockedUntil: Math.floor(rateLimitNowMs / 1000) + 3600,
-                error: 'rate-limited'
-            });
+            expect(rateLimitedResult.requestCount).toBe(0);
+            expect(rateLimitedResult.lockExists).toBe(false);
 
             const activeBackoffResult = harness.runProbe({
                 claudeConfigDir: home.claudeConfig,
@@ -2182,20 +2204,16 @@ describe('fetchUsageData error handling', () => {
             const postBackoffResult = harness.runProbe({
                 claudeConfigDir: home.claudeConfig,
                 home: home.home,
-                mode: 'success',
+                mode: 'unexpected',
                 nowMs: rateLimitNowMs + 3601000,
-                pathDir: home.bin,
-                responseBody: updatedSuccessResponseBody
+                pathDir: home.bin
             });
 
-            expect(postBackoffResult.first).toEqual({
-                sessionUsage: 55,
-                sessionResetAt: '2030-01-02T00:00:00.000Z',
-                weeklyUsage: 21,
-                weeklyResetAt: '2030-01-08T00:00:00.000Z'
-            });
+            // Backoff over, the expired cache is served directly again; the
+            // refresh the render schedules runs detached.
+            expect(postBackoffResult.first).toEqual(successResult.first);
             expect(postBackoffResult.second).toEqual(postBackoffResult.first);
-            expect(postBackoffResult.requestCount).toBe(1);
+            expect(postBackoffResult.requestCount).toBe(0);
         } finally {
             harness.cleanup();
         }
@@ -2205,7 +2223,7 @@ describe('fetchUsageData error handling', () => {
     // old reading for the API's current answer needs it marked.
     it.each([
         ['a rate-limit backoff', true, 0],
-        ['a failed request', false, 1]
+        ['a failed request', false, 0]
     ])('marks the stale cache served through %s as a stale fallback', (_label, backedOff, requestCount) => {
         const harness = createProbeHarness();
 
@@ -2357,7 +2375,10 @@ describe('fetchUsageData error handling', () => {
                 ...(requiredFields.length > 0 ? { error: 'rate-limited' } : {})
             });
             expect(rateLimitedResult.second).toEqual(rateLimitedResult.first);
-            expect(rateLimitedResult.requestCount).toBe(1);
+            // A cache missing a required field is not served directly: the call
+            // reaches the API, whose failure records the lock or error that the
+            // later calls below serve the stale cache through.
+            expect(rateLimitedResult.requestCount).toBe(requiredFields.length > 0 ? 1 : 0);
             expect(rateLimitedResult.fetchedAtMs).toBe(fetchedAtMs);
             expect(rateLimitedResult.staleFallback).toEqual([true, true]);
 
@@ -2370,9 +2391,14 @@ describe('fetchUsageData error handling', () => {
                 requiredFields: ['sessionUsage', 'weeklyUsage']
             });
 
-            expect(mixedResult.first).toEqual({ weeklyUsage: 40, weeklyResetAt, error: 'rate-limited' });
+            const mixedError = requiredFields.length > 0 ? 'rate-limited' : 'api-error';
+            // A failed request leaves its in-flight lock for LOCK_MAX_AGE, which
+            // the later call reports instead of requesting again.
+            const laterError = requiredFields.length > 0 ? 'rate-limited' : 'timeout';
+            const mixedRequests = requiredFields.length > 0 ? 0 : 1;
+            expect(mixedResult.first).toEqual({ weeklyUsage: 40, weeklyResetAt, error: mixedError });
             expect(mixedResult.second).toEqual(mixedResult.first);
-            expect(mixedResult.requestCount).toBe(0);
+            expect(mixedResult.requestCount).toBe(mixedRequests);
             expect(mixedResult.fetchedAtMs).toBe(fetchedAtMs);
             expect(mixedResult.staleFallback).toEqual([true, true]);
 
@@ -2385,7 +2411,7 @@ describe('fetchUsageData error handling', () => {
                 requiredFields: ['sessionUsage']
             });
 
-            expect(sessionResult.first).toEqual({ error: 'rate-limited' });
+            expect(sessionResult.first).toEqual({ error: laterError });
             expect(sessionResult.requestCount).toBe(0);
             expect(sessionResult.fetchedAtMs).toBeNull();
         } finally {

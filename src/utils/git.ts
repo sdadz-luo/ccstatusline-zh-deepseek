@@ -1,8 +1,12 @@
-import { execFileSync } from 'node:child_process';
+import {
+    execFile,
+    execFileSync
+} from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { promisify } from 'node:util';
 
 import type { RenderContext } from '../types/RenderContext';
 
@@ -13,6 +17,8 @@ import {
     parseFilterConfig,
     type FilterConfigEntry
 } from './git-hardening';
+
+const execFileAsync = promisify(execFile);
 
 export interface GitChangeCounts {
     insertions: number;
@@ -261,6 +267,17 @@ function getRepositoryFilterOverrideArgs(cwd: string | undefined): string[] | nu
  * Throws when git fails, or when the repository's filters can't be turned off.
  */
 export function execGit(args: string[], cwd: string | undefined, encoding: 'utf8' | 'latin1' = 'utf8'): string {
+    return execFileSync(
+        resolveExecutable('git'),
+        buildGitInvocation(args, cwd),
+        { ...gitExecOptions(cwd), encoding }
+    );
+}
+
+// The full argv for a git command: hardening, the repository's filter-driver
+// overrides (for commands that re-read work tree files), then the command.
+// Throws when the overrides can't be turned off.
+function buildGitInvocation(args: string[], cwd: string | undefined): string[] {
     const [subcommand = '', ...rest] = args;
     const workTreeArgs = WORK_TREE_COMMAND_ARGS.get(subcommand);
     const filterArgs = workTreeArgs ? getRepositoryFilterOverrideArgs(cwd) : [];
@@ -268,11 +285,7 @@ export function execGit(args: string[], cwd: string | undefined, encoding: 'utf8
         throw new Error('The repository\'s filter drivers could not be turned off');
     }
 
-    return execFileSync(
-        resolveExecutable('git'),
-        [...GIT_HARDENING_ARGS, ...filterArgs, subcommand, ...(workTreeArgs ?? []), ...rest],
-        { ...gitExecOptions(cwd), encoding }
-    );
+    return [...GIT_HARDENING_ARGS, ...filterArgs, subcommand, ...(workTreeArgs ?? []), ...rest];
 }
 
 function getGitRepoMetadata(cwd: string | undefined): GitRepoMetadata | null {
@@ -343,7 +356,7 @@ function isDefinitelyOutsideGitRepository(cwd: string): boolean {
     }
 }
 
-function getGitCacheTtlMs(context: RenderContext): number {
+function getGitCacheTtlMs(context: Pick<RenderContext, 'gitCacheTtlSeconds'>): number {
     const ttlSeconds = context.gitCacheTtlSeconds;
     if (typeof ttlSeconds !== 'number' || !Number.isFinite(ttlSeconds)) {
         return DEFAULT_GIT_CACHE_TTL_SECONDS * 1000;
@@ -493,7 +506,7 @@ function createCacheEntry(output: string | null, metadata: GitRepoMetadata | nul
     };
 }
 
-export function resolveGitCwd(context: RenderContext): string | undefined {
+export function resolveGitCwd(context: Pick<RenderContext, 'data'>): string | undefined {
     const candidates = [
         context.data?.cwd,
         context.data?.workspace?.current_dir,
@@ -563,6 +576,72 @@ function runGitArgsEncoded(args: string[], context: RenderContext, cacheCommand:
     gitCommandCache.set(memoryCacheKey, entry);
     writePersistentCacheEntry(metadata, persistentCacheKey, cwd, entry);
     return result;
+}
+
+export interface GitPrefetchSpec {
+    args: string[];
+    /** Cache key matching the command string runGitArgs records. */
+    cacheCommand: string;
+}
+
+// The commands the git widgets read on essentially every render. Spawning them
+// in parallel moves the Windows process-startup cost (~65ms each) off the
+// serial render path; the widgets then hit the warmed caches synchronously.
+export const GIT_PREFETCH_SPECS: readonly GitPrefetchSpec[] = [
+    { args: ['rev-parse', '--is-inside-work-tree'], cacheCommand: 'rev-parse --is-inside-work-tree' },
+    { args: ['status', '--porcelain', '-z'], cacheCommand: 'status --porcelain -z' },
+    { args: ['remote', 'get-url', '--', 'origin'], cacheCommand: 'remote get-url -- origin' }
+];
+
+/**
+ * Warms the git command caches off the serial render path. Widgets run their
+ * own synchronous lookups; anything already warmed here returns without
+ * spawning git.
+ */
+export async function prefetchGitCommands(
+    context: Pick<RenderContext, 'data' | 'gitCacheTtlSeconds'>
+): Promise<void> {
+    const cwd = resolveGitCwd(context);
+    const metadata = getGitRepoMetadata(cwd);
+    if (!metadata && cwd && isDefinitelyOutsideGitRepository(cwd)) {
+        return;
+    }
+
+    const ttlMs = getGitCacheTtlMs(context);
+    const now = Date.now();
+
+    await Promise.all(GIT_PREFETCH_SPECS.map(async ({ args, cacheCommand }) => {
+        const memoryCacheKey = `${cacheCommand}|${cwd ?? ''}`;
+        const memoryEntry = gitCommandCache.get(memoryCacheKey);
+        if (memoryEntry && isCacheEntryFresh(memoryEntry, metadata, ttlMs, now)) {
+            return;
+        }
+
+        const persistentEntry = readPersistentCacheEntry(metadata, cacheCommand, cwd, ttlMs, now);
+        if (persistentEntry) {
+            gitCommandCache.set(memoryCacheKey, persistentEntry);
+            return;
+        }
+
+        let result: string | null;
+        try {
+            const { stdout } = await execFileAsync(
+                resolveExecutable('git'),
+                buildGitInvocation(args, cwd),
+                gitExecOptions(cwd)
+            );
+            const output = stdout.trimEnd();
+            result = output.length > 0 ? output : null;
+        } catch {
+            result = null;
+        }
+
+        // Stamped after the run, so a command slower than the TTL keeps the
+        // full TTL of reuse (same rule as the synchronous path).
+        const entry = createCacheEntry(result, metadata, Date.now());
+        gitCommandCache.set(memoryCacheKey, entry);
+        writePersistentCacheEntry(metadata, cacheCommand, cwd, entry);
+    }));
 }
 
 /**

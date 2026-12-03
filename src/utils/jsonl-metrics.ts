@@ -1,5 +1,4 @@
 import * as fs from 'node:fs';
-import path from 'node:path';
 
 import type {
     SpeedMetrics,
@@ -30,6 +29,13 @@ import {
     type ResolvedThinkingEffort
 } from './jsonl-metadata';
 import { getSessionNameFromRecord } from './jsonl-session';
+import { getSubagentTranscriptPaths } from './subagent-paths';
+import {
+    buildTranscriptOptionsKey,
+    readCachedAgentIds,
+    readCachedTranscriptAnalysis,
+    writeCachedTranscriptAnalysis
+} from './transcript-cache';
 
 export interface SpeedMetricsCollection {
     sessionAverage: SpeedMetrics;
@@ -53,6 +59,8 @@ export interface TranscriptAnalysis {
     compactionData: CompactionData | null;
     thinkingEffort: ResolvedThinkingEffort | undefined;
     sessionName: string | null;
+    /** Agent ids the transcript references; recorded so subagent files can be fingerprinted. */
+    agentIds?: string[];
 }
 
 interface TranscriptScanOptions extends TranscriptAnalysisOptions { includeTokenMetrics?: boolean }
@@ -64,6 +72,7 @@ interface TranscriptScanResult {
     compactionData: CompactionData | null;
     thinkingEffort: ResolvedThinkingEffort | undefined;
     sessionName: string | null;
+    agentIds: string[];
 }
 
 interface SpeedInterval {
@@ -776,7 +785,8 @@ function createEmptyScanResult(options: TranscriptScanOptions, speedWindows: num
             : null,
         compactionData: options.includeCompactionStats ? createCompactionStats() : null,
         thinkingEffort: undefined,
-        sessionName: null
+        sessionName: null,
+        agentIds: []
     };
 }
 
@@ -790,7 +800,9 @@ async function scanTranscript(transcriptPath: string, options: TranscriptScanOpt
     const tokenState = options.includeTokenMetrics ? createTokenMetricState() : null;
     const speedState = options.includeSpeedMetrics ? createSpeedMetricCollector() : null;
     const compactionData = options.includeCompactionStats ? createCompactionStats() : null;
-    const referencedAgentIds = options.includeSpeedMetrics && options.includeSubagents
+    // Collected whenever subagents are in scope: the ids also let the subagent
+    // token widget skip its own full pass over the transcript.
+    const referencedAgentIds = options.includeSubagents === true
         ? new Set<string>()
         : null;
     let firstTimestampMs: number | null = null;
@@ -817,7 +829,9 @@ async function scanTranscript(transcriptPath: string, options: TranscriptScanOpt
             if (speedState) {
                 collectSpeedMetricRecord(speedState, data, timestampMs, true);
             }
-            if (referencedAgentIds) {
+            // Walking every record recursively is not free; only records that
+            // name an agent can contribute.
+            if (referencedAgentIds && line.includes('agentId')) {
                 collectAgentIds(data, referencedAgentIds);
             }
             if (compactionData) {
@@ -864,81 +878,39 @@ async function scanTranscript(transcriptPath: string, options: TranscriptScanOpt
             speedMetricsCollection,
             compactionData,
             thinkingEffort,
-            sessionName: sessionName ?? automaticTitle
+            sessionName: sessionName ?? automaticTitle,
+            agentIds: referencedAgentIds ? [...referencedAgentIds] : []
         };
     } catch {
         return emptyResult;
     }
 }
 
-function getSubagentTranscriptPaths(transcriptPath: string, referencedAgentIds: Set<string>): string[] {
-    if (referencedAgentIds.size === 0) {
-        return [];
-    }
-
-    const transcriptDir = path.dirname(transcriptPath);
-    const transcriptStem = path.parse(transcriptPath).name;
-    const candidateDirs = [
-        path.join(transcriptDir, 'subagents'),
-        path.join(transcriptDir, transcriptStem, 'subagents')
-    ];
-    const seenPaths = new Set<string>();
-    const matchedPaths: string[] = [];
-
-    for (const subagentsDir of candidateDirs) {
-        if (!fs.existsSync(subagentsDir)) {
-            continue;
-        }
-
-        try {
-            const dirEntries = fs.readdirSync(subagentsDir, { withFileTypes: true });
-            for (const entry of dirEntries) {
-                if (!entry.isFile()) {
-                    continue;
-                }
-
-                const match = /^agent-(.+)\.jsonl$/.exec(entry.name);
-                if (!match?.[1]) {
-                    continue;
-                }
-
-                if (!referencedAgentIds.has(match[1])) {
-                    continue;
-                }
-
-                const fullPath = path.join(subagentsDir, entry.name);
-                if (seenPaths.has(fullPath)) {
-                    continue;
-                }
-
-                seenPaths.add(fullPath);
-                matchedPaths.push(fullPath);
-            }
-        } catch {
-            continue;
-        }
-    }
-
-    return matchedPaths;
-}
-
 export async function getTranscriptAnalysis(
     transcriptPath: string,
     options: TranscriptAnalysisOptions = {}
 ): Promise<TranscriptAnalysis> {
+    const optionsKey = buildTranscriptOptionsKey(options);
+    const cached = readCachedTranscriptAnalysis(transcriptPath, optionsKey);
+    if (cached) {
+        return cached;
+    }
+
     const result = await scanTranscript(transcriptPath, {
         ...options,
         includeTokenMetrics: true
     });
-
-    return {
+    const analysis: TranscriptAnalysis = {
         tokenMetrics: result.tokenMetrics ?? createEmptyTokenMetrics(),
         sessionDuration: result.sessionDuration,
         speedMetricsCollection: result.speedMetricsCollection,
         compactionData: result.compactionData,
         thinkingEffort: result.thinkingEffort,
-        sessionName: result.sessionName
+        sessionName: result.sessionName,
+        agentIds: result.agentIds
     };
+    writeCachedTranscriptAnalysis(transcriptPath, optionsKey, analysis);
+    return analysis;
 }
 
 function accumulateBreakdown(target: TokenBreakdown, source: Partial<TokenBreakdown> | null | undefined): void {
@@ -955,20 +927,25 @@ function accumulateBreakdown(target: TokenBreakdown, source: Partial<TokenBreakd
 // 汇总本次会话所有直接子代理（Task 工具派生的 agent）的 token 用量。
 // 子代理 transcript 与主 transcript 同构，复用 getTranscriptAnalysis 的解析/去重/分桶逻辑。
 export async function getSubagentTokenMetrics(transcriptPath: string): Promise<TokenMetrics | null> {
-    const referencedAgentIds = new Set<string>();
+    // A previous render's scan recorded the ids; reusing them skips a second
+    // full pass over a transcript that can be tens of megabytes.
+    const knownAgentIds = readCachedAgentIds(transcriptPath);
+    const referencedAgentIds = new Set<string>(knownAgentIds ?? []);
 
-    try {
-        for await (const line of iterateJsonlLines(transcriptPath)) {
-            // Only a handful of lines reference an agent; parsing just those keeps
-            // this scan cheap on large transcripts.
-            if (!line.includes('agentId')) {
-                continue;
+    if (knownAgentIds === null) {
+        try {
+            for await (const line of iterateJsonlLines(transcriptPath)) {
+                // Only a handful of lines reference an agent; parsing just those keeps
+                // this scan cheap on large transcripts.
+                if (!line.includes('agentId')) {
+                    continue;
+                }
+
+                collectAgentIds(parseJsonlLine(line), referencedAgentIds);
             }
-
-            collectAgentIds(parseJsonlLine(line), referencedAgentIds);
+        } catch {
+            return null;
         }
-    } catch {
-        return null;
     }
 
     const subagentPaths = getSubagentTranscriptPaths(transcriptPath, referencedAgentIds);

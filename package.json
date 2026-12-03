@@ -31,8 +31,8 @@
     "video:render": "remotion render remotion/index.ts ccstatusline-tui-demo out/ccstatusline-tui-demo.mp4",
     "video:gif": "bun run video:render && ffmpeg -y -i out/ccstatusline-tui-demo.mp4 -filter_complex \"fps=12,scale=1322:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=256[p];[s1][p]paletteuse=dither=none:diff_mode=rectangle\" out/ccstatusline-tui-demo-unoptimized.gif && gifsicle -O3 --lossy=30 out/ccstatusline-tui-demo-unoptimized.gif -o out/ccstatusline-tui-demo.gif",
     "prepublishOnly": "bun run build",
-    "lint": "bun tsc --noEmit && eslint . --config eslint.config.js --max-warnings=0",
-    "lint:fix": "bun tsc --noEmit && eslint . --config eslint.config.js --max-warnings=0 --fix",
+    "lint": "bun tsc --noEmit && eslint . --config eslint.config.js --cache --max-warnings=0",
+    "lint:fix": "bun tsc --noEmit && eslint . --config eslint.config.js --cache --max-warnings=0 --fix",
     "docs": "typedoc",
     "docs:clean": "rm -rf typedoc"
   },

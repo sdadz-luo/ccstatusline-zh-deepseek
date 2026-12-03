@@ -1,4 +1,7 @@
-import { execFileSync } from 'node:child_process';
+import {
+    execFileSync,
+    spawn
+} from 'node:child_process';
 import {
     createHash,
     randomBytes
@@ -62,7 +65,15 @@ const MACOS_SECURITY_DUMP_MAX_BUFFER = 8 * 1024 * 1024;
 // unlock prompt must not hold the status line until someone answers it.
 const MACOS_SECURITY_TIMEOUT_MS = 5000;
 
-export interface FetchUsageDataOptions { requiredFields?: readonly UsageDataField[] }
+export interface FetchUsageDataOptions {
+    requiredFields?: readonly UsageDataField[];
+    /**
+     * Skip the memory and file caches and hit the API even though the cached
+     * values are still fresh. Set by the detached refresh process, which is
+     * spawned exactly because a render already served the expired cache.
+     */
+    forceRefresh?: boolean;
+}
 
 // Which usage backend this process reads. An opencode gateway base URL is
 // authenticated with a plain API key and has its own usage endpoint; anything
@@ -941,6 +952,61 @@ function readActiveUsageLock(now: number): { blockedUntil: number; error: UsageL
     return null;
 }
 
+/**
+ * Re-enters this executable detached to refresh the usage cache off the render
+ * path. Like GIT_REVIEW_REFRESH_FLAG, argv is the only channel: the process
+ * writes the cache and exits without printing anything.
+ */
+export const USAGE_REFRESH_FLAG = '--internal-refresh-usage';
+// One render spawns at most one refresher per expiry; the in-flight lock
+// already covers concurrent renders, this only keeps a single process from
+// re-spawning while its own child is still starting up.
+const USAGE_REFRESH_SPAWN_INTERVAL_MS = 30 * 1000;
+// Embeds and tests that need every call to stay synchronous can opt out of
+// the detached refresher.
+const BACKGROUND_REFRESH_DISABLED = process.env.CCSTATUSLINE_DISABLE_USAGE_BACKGROUND_REFRESH === '1';
+
+let usageRefreshSpawnedAtMs = 0;
+
+// The API call costs ~1s on a proxy-backed setup, so blocking a repaint on it
+// makes the status line visibly freeze once per cache lifetime. The expanded
+// cache is still valid data — the detached process replaces it within seconds
+// while this render draws the previous window.
+function scheduleUsageRefresh(now: number): void {
+    if (BACKGROUND_REFRESH_DISABLED) {
+        return;
+    }
+
+    const nowMs = Date.now();
+    if (nowMs - usageRefreshSpawnedAtMs < USAGE_REFRESH_SPAWN_INTERVAL_MS) {
+        return;
+    }
+    usageRefreshSpawnedAtMs = nowMs;
+
+    // A detached refresh already holds the lock; spawning another would only
+    // queue behind it.
+    if (readActiveUsageLock(now)) {
+        return;
+    }
+
+    const entry = process.argv[1];
+    if (!entry) {
+        return;
+    }
+
+    try {
+        const child = spawn(process.execPath, [entry, USAGE_REFRESH_FLAG], {
+            detached: true,
+            stdio: 'ignore',
+            windowsHide: true
+        });
+        child.unref();
+    } catch {
+        // Best-effort: a failed spawn leaves the stale values on screen and
+        // the next expiring render tries again.
+    }
+}
+
 function parseRetryAfterSeconds(headerValue: string | string[] | undefined, nowMs = Date.now()): number | null {
     const rawValue = Array.isArray(headerValue) ? headerValue[0] : headerValue;
     const trimmedValue = rawValue?.trim();
@@ -1085,9 +1151,11 @@ export async function fetchUsageData(options: FetchUsageDataOptions = {}): Promi
     const now = Math.floor(Date.now() / 1000);
     const requiredFields = options.requiredFields ?? [];
     const source = getCurrentUsageSource();
+    const forceRefresh = options.forceRefresh === true;
 
-    // Check memory cache (fast path)
-    if (cachedUsageData) {
+    // Check memory cache (fast path). The detached refresher starts with an
+    // empty one, so this only applies to in-process callers.
+    if (!forceRefresh && cachedUsageData) {
         const cacheAge = now - usageCacheTime;
         if (!cachedUsageData.error && cacheAge < CACHE_MAX_AGE && hasRequiredUsageFields(cachedUsageData, requiredFields)) {
             return cachedUsageData;
@@ -1111,26 +1179,49 @@ export async function fetchUsageData(options: FetchUsageDataOptions = {}): Promi
     lastUsageAccountKey = source === 'claude' ? (cacheIdentity?.preferredHash ?? null) : null;
     lastUsageCredentials = credentials;
 
-    // Check file cache
-    try {
-        const stat = fs.statSync(getUsageFilePath('json'));
-        const fileAge = now - Math.floor(stat.mtimeMs / 1000);
-        // A file dated ahead of now still counts within one cache lifetime: a
-        // concurrent render may have written it after this one read the clock.
-        // Further ahead, it was written under a clock since set back, and
-        // trusting it would keep that data on screen until real time caught up.
-        if (Math.abs(fileAge) < CACHE_MAX_AGE) {
-            const rawCache = fs.readFileSync(getUsageFilePath('json'), 'utf8');
-            const fileData = parseCachedUsageData(rawCache);
-            if (fileData && !fileData.error
-                && tokenHashMatches(readCachedTokenHash(rawCache), cacheIdentity)
-                && cachedSourceMatches(rawCache, source)
-                && hasRequiredUsageFields(fileData, requiredFields)) {
-                return cacheUsageData(fileData, now, stat.mtimeMs);
+    if (!forceRefresh) {
+        // Check file cache
+        let fileAgeSeconds: number | null = null;
+        try {
+            const stat = fs.statSync(getUsageFilePath('json'));
+            const fileAge = now - Math.floor(stat.mtimeMs / 1000);
+            fileAgeSeconds = fileAge;
+            // A file dated ahead of now still counts within one cache lifetime: a
+            // concurrent render may have written it after this one read the clock.
+            // Further ahead, it was written under a clock since set back, and
+            // trusting it would keep that data on screen until real time caught up.
+            if (Math.abs(fileAge) < CACHE_MAX_AGE) {
+                const rawCache = fs.readFileSync(getUsageFilePath('json'), 'utf8');
+                const fileData = parseCachedUsageData(rawCache);
+                if (fileData && !fileData.error
+                    && tokenHashMatches(readCachedTokenHash(rawCache), cacheIdentity)
+                    && cachedSourceMatches(rawCache, source)
+                    && hasRequiredUsageFields(fileData, requiredFields)) {
+                    return cacheUsageData(fileData, now, stat.mtimeMs);
+                }
+            }
+        } catch {
+            // File doesn't exist or read error - continue to API call
+        }
+
+        // The cache has expired but still holds valid values. Serve them now and
+        // refresh them in a detached process: the API call costs about a second
+        // on a proxy-backed setup, and every widget can keep drawing the previous
+        // window until the next repaint picks up the refreshed cache.
+        // Only a genuinely expired mtime qualifies. A date further in the future
+        // than the freshness window means the clock was set back; trusting it
+        // would keep that entry on screen until real time caught up (see above).
+        if (fileAgeSeconds !== null && fileAgeSeconds >= CACHE_MAX_AGE) {
+            const stale = readStaleUsageCache(cacheIdentity, now, source);
+            if (stale && !stale.data.error && hasRequiredUsageFields(stale.data, requiredFields)) {
+                const data = cacheUsageData(stale.data, now, stale.fetchedAtMs);
+                if (hasUsageCacheOutlivedRefresh(now)) {
+                    staleUsageFallbacks.add(data);
+                }
+                scheduleUsageRefresh(now);
+                return data;
             }
         }
-    } catch {
-        // File doesn't exist or read error - continue to API call
     }
 
     if (!token) {

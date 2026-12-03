@@ -18,6 +18,7 @@ import {
     loadSettings,
     saveSettings
 } from './utils/config';
+import { prefetchGitCommands } from './utils/git';
 import {
     GIT_REVIEW_REFRESH_FLAG,
     refreshGitReviewCacheFromCli
@@ -49,6 +50,10 @@ import {
 } from './utils/terminal';
 import { sanitizeTerminalText } from './utils/terminal-sanitize';
 import { fetchAccountEmail } from './utils/usage';
+import {
+    USAGE_REFRESH_FLAG,
+    fetchUsageData
+} from './utils/usage-fetch';
 import { prefetchUsageDataIfNeeded } from './utils/usage-prefetch';
 import { ensureWindowsUtf8CodePage } from './utils/windows-code-page';
 
@@ -135,6 +140,9 @@ async function renderMultipleLines(data: StatusJSON, rawData: Record<string, unk
     const hasThinkingEffortWidget = lines.some(line => line.some(item => item.type === 'thinking-effort'));
     const hasSessionNameWidget = lines.some(line => line.some(item => item.type === 'session-name'));
     const hasAccountEmailWidget = lines.some(line => line.some(item => item.type === 'claude-account-email'));
+    // Any git widget reads through the same command caches; warming them in
+    // parallel keeps their process spawns off the serial render path.
+    const hasGitWidgets = lines.some(line => line.some(item => item.type.startsWith('git-')));
     const needsTranscriptThinkingEffort = hasThinkingEffortWidget
         && (!data.effort || !('level' in data.effort));
     const requestedSpeedWindows = new Set<number>();
@@ -162,7 +170,10 @@ async function renderMultipleLines(data: StatusJSON, rawData: Record<string, unk
         prefetchUsageDataIfNeeded(lines, data),
         prefetchClaudeStatusIfNeeded(lines),
         hasAccountEmailWidget ? fetchAccountEmail() : Promise.resolve(undefined),
-        hasSessionCostWidget && data.transcript_path ? getSubagentTokenMetrics(data.transcript_path) : Promise.resolve(null)
+        hasSessionCostWidget && data.transcript_path ? getSubagentTokenMetrics(data.transcript_path) : Promise.resolve(null),
+        hasGitWidgets
+            ? prefetchGitCommands({ data, gitCacheTtlSeconds: settings.gitCacheTtlSeconds })
+            : Promise.resolve()
     ]);
     const sessionForecast = computeSessionForecastIfNeeded(lines, usageData, getDefaultSessionUsageHistoryDeps(data, usageData));
 
@@ -333,10 +344,34 @@ function handleGitReviewRefresh(): boolean {
     return true;
 }
 
+// Detached usage refresher: the render that spawned it already served the
+// expired cache, so this process only writes the refreshed cache and exits
+// without reading stdin or printing anything.
+async function handleUsageRefresh(): Promise<boolean> {
+    if (!process.argv.includes(USAGE_REFRESH_FLAG)) {
+        return false;
+    }
+
+    // A hung request must not leave the detached process behind the session.
+    const deadline = setTimeout(() => process.exit(0), 20_000);
+    deadline.unref();
+
+    try {
+        await fetchUsageData({ forceRefresh: true });
+    } catch {
+        // Ignore: the next expiring render spawns another refresher.
+    }
+    return true;
+}
+
 async function main() {
     // Detached cache refreshes re-enter this executable without reading stdin
     // or loading user settings. This mode intentionally emits no output.
     if (handleGitReviewRefresh()) {
+        return;
+    }
+
+    if (await handleUsageRefresh()) {
         return;
     }
 
