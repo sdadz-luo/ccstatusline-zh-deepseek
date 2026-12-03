@@ -80,9 +80,11 @@ The project has dual runtime compatibility - works with both Bun and Node.js:
 ### Fork-specific modules (this repository)
 Additions over upstream powering the DeepSeek / opencode adaptations:
 - **deepseek-pricing.ts**: DeepSeek peak/off-peak rates plus Beijing-time window check (`isDeepSeekPeakHour`); rates overridable via `deepseek-pricing.json` next to settings.json without rebuilding
-- **jsonl-metrics.ts**: transcript token aggregation — dedupes rows by `message.id` (proxies split one call into multiple usage rows), buckets tokens into peak/off-peak by row timestamp, sums subagent transcripts, computes TTFT-aware speed metrics
+- **jsonl-metrics.ts**: transcript token aggregation — dedupes rows by `message.id` (proxies split one call into multiple usage rows), buckets tokens into peak/off-peak by row timestamp, sums subagent transcripts, computes TTFT-aware speed metrics; also collects agent ids during the main scan so subagent totals skip a second full pass
+- **transcript-cache.ts / subagent-paths.ts**: on-disk transcript analysis cache keyed by the absolute transcript path (20-hex SHA-256) and validated by size/mtime, the referenced subagent files' size/mtime, and the option flags that produced it; subagent path resolution shared with jsonl-metrics
+- **git.ts prefetch**: `prefetchGitCommands` warms the `rev-parse` / `status` / `remote get-url` caches in parallel before rendering, keeping Windows git spawns (~65ms each) off the serial path
 - **opencode-usage.ts**: opencode go usage endpoint (`/inference/go/v1/usage`) — credential resolution and rolling/weekly/monthly window mapping
-- **usage-fetch.ts / usage-prefetch.ts**: usage source dispatch (Claude OAuth vs opencode) with per-source cache isolation
+- **usage-fetch.ts / usage-prefetch.ts**: usage source dispatch (Claude OAuth vs opencode) with per-source cache isolation; an expired cache is served immediately and refreshed by a detached process re-entering with `--internal-refresh-usage` (stale-while-revalidate), disabled in tests via `CCSTATUSLINE_DISABLE_USAGE_BACKGROUND_REFRESH=1`
 - **speed-metrics.ts / speed-window.ts**: output-speed statistics (session average and rolling windows)
 - Fork-added widgets: OutputSpeed, TotalSpeed, MonthlyUsage. InputSpeed and TTFT widgets are removed; stale entries are dropped from settings on load, collapsing the separators left facing each other into one
 - SessionCost behaviour: time-of-use pricing (and the peak-hour red default color) activates only when the model id contains `deepseek` + `flash`; other models fall back to `cost.total_cost_usd` and stay green
@@ -151,10 +153,11 @@ Default to using Bun instead of Node.js:
 - **Dependencies**: All runtime dependencies are bundled using `--packages=external` for npm package
 - **Type checking and linting**: Run checks via `bun run lint` and use `bun run lint:fix` only when you intentionally want ESLint auto-fixes. Never use `npx eslint`, `eslint`, `tsx`, `bun tsc`, or any other variation directly
 - **Lint rules**: Never disable a lint rule via a comment, no matter how benign the lint warning or error may seem
-- **Testing**: Uses Vitest (via Bun) with 6 test files and ~40 test cases covering:
+- **Testing**: Uses Vitest (via Bun) with 217 test files and ~4,500 test cases covering:
   - Model context detection and token calculation (src/utils/__tests__/model-context.test.ts)
   - Context percentage calculations (src/utils/__tests__/context-percentage.test.ts)
   - JSONL transcript parsing (src/utils/__tests__/jsonl.test.ts)
+  - Transcript analysis caching (src/utils/__tests__/transcript-cache.test.ts)
   - Widget rendering (src/widgets/__tests__/*.test.ts)
   - Run tests with `bun test` or `bun test --watch` for watch mode
   - Test configuration: vitest.config.ts

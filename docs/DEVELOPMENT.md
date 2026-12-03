@@ -59,6 +59,7 @@ With `CCSTATUSLINE_DEV_RELOAD=1`, Ctrl+R restarts the interactive process with i
 - `~/.claude/settings.json` - Claude Code settings (`statusLine` command object)
 - `~/.cache/ccstatusline/block-cache-*.json` - block timer cache, including one-minute no-active-block results (keyed by Claude config directory hash)
 - `~/.cache/ccstatusline/git-cache/git-*.json` - persistent git widget command cache
+- `~/.cache/ccstatusline/transcript-cache/<hash>.json` - transcript analysis results, keyed by the absolute transcript path (20-hex SHA-256 prefix) and validated by the transcript's size/mtime, the referenced subagent files' size/mtime, and a key of the analysis option flags
 - `~/.cache/ccstatusline/git-review/git-review-*.json` - cached Git PR/MR lookup results
 - `~/.cache/ccstatusline/custom-command-cache/cmd-*.json` - opt-in custom command results, grouped by working directory and keyed by command, timeout, session ID, and terminal width
 - `~/.cache/ccstatusline/terminal-width.json` - per-session no-width probe results; detected numeric widths are not persisted by the renderer
@@ -98,6 +99,8 @@ Usage-lock deadlines more than 24 hours ahead are treated as poisoned and ignore
 After a complete successful usage fetch, the process clears the lock only if its contents still match the in-flight record it wrote, preserving a concurrent render's newer rate-limit backoff.
 
 Stale-cache fallback removes each expired window's usage and reset fields while retaining other usable fields. Partial fallback data can carry an error for missing required fields without suppressing widgets whose data remains valid. `getUsageFetchedAtMs()` preserves the original fetch time (disk-cache mtime for cached answers), rather than treating a stale read as a new observation.
+
+An expired usage cache is served immediately and refreshed by a detached process that re-enters this executable with `--internal-refresh-usage`; the render never blocks on the API call, and the next repaint reads the refreshed cache. The detached spawn is skipped when the in-flight lock is held, and at most once per 30 seconds from one process. Probes and embedders that must stay synchronous set `CCSTATUSLINE_DISABLE_USAGE_BACKGROUND_REFRESH=1`; the usage-fetch test harness sets it for every probe. A cache whose mtime is further in the future than the 180-second freshness window is treated as untrusted and never served through this fast path.
 
 ## Widget Data Sources
 

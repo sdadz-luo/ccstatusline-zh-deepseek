@@ -18,6 +18,7 @@ _在终端中显示模型信息、Git 分支、Token 用量及其他实时指标
 - [关于本项目](#-关于本项目)
 - [本 Fork 的改动](#-本-fork-的改动)
 - [DeepSeek 适配](#-deepseek-适配)
+- [性能优化](#-性能优化)
 - [功能特性](#-功能特性)
 - [快速开始](#-快速开始)
 - [Windows 支持](#-windows-支持)
@@ -79,7 +80,7 @@ sirmalloc/ccstatusline            英文原版
 
 ## 🔧 本 Fork 的改动
 
-相对汉化版 **v2.2.37**，本仓库在其之上叠加 12 处适配改动（上游增量以 squash 合入，下表「提交」列为各改动的原始提交）：
+相对汉化版 **v2.2.37**，本仓库在其之上叠加 13 处适配改动（上游增量以 squash 合入，下表「提交」列为各改动的原始提交）：
 
 | #  | 改动                                                          | 提交      | 生效条件 |
 | -- | ------------------------------------------------------------- | --------- | -------- |
@@ -95,8 +96,9 @@ sirmalloc/ccstatusline            英文原版
 | 10 | 下线「**输入速度**」与「**首字延迟 (TTFT)**」组件（组件总数 90 → 88）：二者的分母都是 transcript 无法提供的首 token 时刻 | `da21f17` | 旧配置里的这两项在加载时自动剔除，因此贴到一起的分隔符合并为一个 |
 | 11 | 会话费用**波峰变红只对 DeepSeek 模型生效**，其他模型恒绿，不再被时段误导 | `fd3ef82` | 模型标识含 `deepseek` + `flash` |
 | 12 | opencode 用量接口改打官方现推的 **`/inference/go` 前缀**，防旧前缀静默退役 | `15cc8a6` | `ANTHROPIC_BASE_URL` 含 `opencode.ai` |
+| 13 | 状态栏渲染**缓存优先**：transcript 分析落盘缓存、usage 过期时后台刷新、git 命令并行预取 | `6979b45` | 始终生效 |
 
-第 1–5、9、11、12 处的原理、口径与已知限制见 [DeepSeek 适配](#-deepseek-适配)。另外两处补充说明：
+第 1–5、9、11、12 处的原理、口径与已知限制见 [DeepSeek 适配](#-deepseek-适配)，第 13 处见 [性能优化](#-性能优化)。另外两处补充说明：
 
 - **第 6 处**：opencode 的用量接口在服务端就 `Math.floor` 到整数（接口只返回 `status` / `percent` / `resetsAt` 三个字段，金额不进 JSON），再 `toFixed(1)` 只会补一个恒为 0 的小数位。Claude 官方源的 `utilization` 是真实小数，仍保留一位。
 - **第 7 处**：原脚本为 `rm -rf dist/* ; bun build ...`，其中的通配符在 Windows 的 cmd/PowerShell 下不展开，构建会失败；去掉后由 `bun build` 直接覆盖产物。
@@ -178,6 +180,20 @@ Task 工具派生的子代理，其记录位于 `subagents/` 目录下，不在�
 > 与 opencode 控制台（工作区的 Go 页面）对比时，本组件可能低 1 个百分点——**这是 opencode 自身两个入口的取整口径不同，不是取数错误**：接口侧在 `packages/console/core/src/subscription.ts` 的 `analyzeRollingUsage` / `analyzeWeeklyUsage` / `analyzeMonthlyUsage` 里统一用 `Math.floor(usage / limit * 100)` 向下取整，且 `packages/console/app/src/routes/zen/go/v1/usage.ts` 的 `formatUsage()` 只输出 `status`、`percent`、`resetsAt` 三个字段，**金额不进 JSON**；控制台页面则走登录态的 `"use server"` 查询（`packages/console/app/src/routes/workspace/[id]/go/lite-section.tsx`）直读数据库里的微美分金额，在 `lib/lite-usage.ts` 里用 `Math.round(usage / limit * 1000) / 10`（0.1 精度四舍五入）算。真值落在 6.95%~7.00% 时，控制台显示 7% 而接口只能给 6%。小数位在服务端 `Math.floor` 那一刻就已丢失，本 Fork 无法恢复。
 >
 > 基于此，用量百分比组件对整数**不再补 `.0`**——显示 `7%` 而非 `7.0%`，以免暗示并不存在的 0.1 分辨率；换回 Claude 官方源时 `utilization` 是货真价实的小数，仍保留一位。
+
+---
+
+## ⚡ 性能优化
+
+状态栏每次刷新都由 Claude Code 新起一个进程，耗时集中在进程启动、transcript 解析与网络等待。本 Fork 做了三处缓存与调度优化，均为内部实现，对组件行为透明：
+
+- **transcript 分析落盘缓存**：按 transcript 的路径、大小与修改时间（含其引用的子代理文件）缓存分析结果，文件未变化时直接复用，空闲刷新省约 95ms；agentId 收集并入主扫描，子代理统计不再二次全量扫主文件。
+- **usage 缓存过期时后台刷新**：缓存超过 180 秒后先返回旧值，由 detached 进程刷新，避免过期那一刻的同步网络等待（本机实测约 820ms）；数据最多滞后一个刷新周期。
+- **git 命令并行预取**：状态栏所需的 `rev-parse` / `status` / `remote get-url` 在渲染前并行预热，git 缓存冷启动由约 489ms 降至 401ms。
+
+配套改动：`bun run lint` 的 ESLint 启用 `--cache`，增量检查约 6.7 秒（首次全量约 42 秒）。
+
+> 缓存位置：`~/.cache/ccstatusline/transcript-cache/`，可随时删除，下次渲染自动重建。硬件与环境差异较大，以上为 Windows 11 + Node 26 的实测值；Node 端可另设环境变量 `NODE_COMPILE_CACHE` 指向可写目录，进一步省约 25–30ms 冷启动时间。
 
 ---
 
