@@ -62,7 +62,7 @@ function writeV2SettingsWithBlockedBackup(): { original: string; backupPath: str
     fs.mkdirSync(configDir, { recursive: true });
     const original = JSON.stringify({
         version: 2,
-        lines: [[{ id: 'widget-1', type: 'git-branch', metadata: { hideNoGit: 'true' } }]],
+        lines: [[{ id: 'widget-1', type: 'git-status', metadata: { hideNoGit: 'true' } }]],
         colorLevel: 3
     });
     fs.writeFileSync(settingsPath, original, 'utf-8');
@@ -258,10 +258,9 @@ describe('config utilities', () => {
         fs.mkdirSync(configDir, { recursive: true });
         const original = JSON.stringify({
             lines: [[
-                { id: 'branch', type: 'git-branch', metadata: { hideNoGit: 'true', label: 'Branch ' } },
+                { id: 'status', type: 'git-status', metadata: { hideNoGit: 'true', label: 'Status ' } },
                 { id: 'separator', type: 'separator' },
-                { id: 'conflicts', type: 'git-conflicts', metadata: { zeroDisplay: 'hidden' } },
-                { id: 'ahead', type: 'git-ahead-behind', metadata: { hide: '', hideNoGit: 'false' } }
+                { id: 'compact', type: 'compaction-counter', metadata: { hideZero: 'true' } }
             ]],
             powerline: { enabled: true, theme: 'nord' },
             gitCacheTtlSeconds: 30
@@ -284,17 +283,10 @@ describe('config utilities', () => {
         }
 
         expect(settings.lines).toEqual([[
-            { id: 'branch', type: 'git-branch', metadata: { hide: 'no-git', label: 'Branch ' } },
+            { id: 'status', type: 'git-status', metadata: { hide: 'no-git', label: 'Status ' } },
             { id: 'separator', type: 'separator' },
-            { id: 'conflicts', type: 'git-conflicts', metadata: { hide: 'zero' } },
-            { id: 'ahead', type: 'git-ahead-behind', metadata: { hide: '' } }
+            { id: 'compact', type: 'compaction-counter', metadata: { hide: 'zero' } }
         ]]);
-        const { getWidget } = await import('../widgets');
-        const branch = settings.lines[0]?.[0];
-        expect(branch).toBeDefined();
-        if (branch) {
-            expect(getWidget('git-branch')?.render(branch, { data: { cwd: configDir } }, settings)).toBeNull();
-        }
         expect(settings.powerline.enabled).toBe(true);
         expect(settings.powerline.theme).toBe('nord');
         expect(settings.gitCacheTtlSeconds).toBe(30);
@@ -313,7 +305,7 @@ describe('config utilities', () => {
                 lines: [[
                     { id: '1', type: 'model' },
                     { id: '2', type: 'separator' },
-                    { id: '3', type: 'git-branch' }
+                    { id: '3', type: 'git-status' }
                 ]],
                 defaultSeparator: '|',
                 colorLevel: 3
@@ -329,7 +321,7 @@ describe('config utilities', () => {
             return;
         }
         // The v1 migration still runs (it drops separators a default separator replaces)
-        expect(validation.data.lines[0]?.map(item => item.type)).toEqual(['model', 'git-branch']);
+        expect(validation.data.lines[0]?.map(item => item.type)).toEqual(['model', 'git-status']);
         expect(validation.presentKeys).toEqual(['lines', 'defaultSeparator', 'colorLevel']);
         const merged = applyImport(current, validation.data, 'merge', validation.presentKeys);
         expect(merged.colorLevel).toBe(3);
@@ -528,7 +520,7 @@ describe('config utilities', () => {
             lines: [[
                 { id: '1', type: 'model' },
                 { id: '2', type: 'separator' },
-                { id: '3', type: 'git-branch' }
+                { id: '3', type: 'git-status' }
             ]],
             colorLevel: 3,
             defaultSeparator: '|'
@@ -539,7 +531,7 @@ describe('config utilities', () => {
 
         expect(settings.version).toBe(CURRENT_VERSION);
         expect(settings.colorLevel).toBe(3);
-        expect(settings.lines[0]?.map(item => item.type)).toEqual(['model', 'git-branch']);
+        expect(settings.lines[0]?.map(item => item.type)).toEqual(['model', 'git-status']);
         expect(settings.updatemessage?.message).toContain('v2.0.2');
         const migrated = JSON.parse(fs.readFileSync(settingsPath, 'utf-8')) as { version?: number };
         expect(migrated.version).toBe(CURRENT_VERSION);
@@ -605,7 +597,7 @@ describe('config utilities', () => {
 
         // The user's settings, migrated: v4 turned the hide flag into a hide list
         expect(settings.version).toBe(CURRENT_VERSION);
-        expect(settings.lines).toEqual([[{ id: 'widget-1', type: 'git-branch', metadata: { hide: 'no-git' } }]]);
+        expect(settings.lines).toEqual([[{ id: 'widget-1', type: 'git-status', metadata: { hide: 'no-git' } }]]);
         expect(settings.colorLevel).toBe(3);
         // The update message the migration adds waits until it's written, since
         // counting it down rewrites the file
@@ -1006,7 +998,7 @@ describe('config utilities', () => {
         expect(getConfigLoadError()).toBeNull();
     });
 
-    it('silently rewrites legacy git-pr widget type to git-review on load', async () => {
+    it('silently drops the removed legacy git-pr widget type on load', async () => {
         const { settingsPath, configDir } = getSettingsPaths();
         fs.mkdirSync(configDir, { recursive: true });
         fs.writeFileSync(
@@ -1027,18 +1019,18 @@ describe('config utilities', () => {
 
         const settings = await loadSettings();
 
-        // In-memory rewrite: legacy string is gone.
+        // In-memory drop: the removed legacy entry is gone.
         const types = settings.lines[0]?.map(item => item.type);
-        expect(types).toEqual(['model', 'git-review']);
+        expect(types).toEqual(['model']);
 
-        // Load does not eagerly persist; the rewrite lands on next save.
+        // Load does not eagerly persist; the drop lands on next save.
         const onDiskBeforeSave = JSON.parse(fs.readFileSync(settingsPath, 'utf-8')) as { lines: { type: string }[][] };
         expect(onDiskBeforeSave.lines[0]?.[1]?.type).toBe('git-pr');
 
         await saveSettings(settings);
 
         const onDiskAfterSave = JSON.parse(fs.readFileSync(settingsPath, 'utf-8')) as { lines: { type: string }[][] };
-        expect(onDiskAfterSave.lines[0]?.[1]?.type).toBe('git-review');
+        expect(onDiskAfterSave.lines[0]?.map(item => item.type)).toEqual(['model']);
     });
 
     it.each([

@@ -56,11 +56,9 @@ function createAnalysis(overrides: Partial<TranscriptAnalysis> = {}): Transcript
             peakBreakdown: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 },
             offPeakBreakdown: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 }
         },
-        sessionDuration: '1h 0m',
         speedMetricsCollection: null,
         compactionData: null,
         thinkingEffort: undefined,
-        sessionName: null,
         agentIds: [],
         ...overrides
     };

@@ -10,7 +10,6 @@ import type {
 import {
     buildRepoWebUrl,
     getRemoteInfo,
-    getUpstreamRemoteInfo,
     type RemoteInfo
 } from '../../utils/git-remote';
 import { renderOsc8Link } from '../../utils/hyperlink';
@@ -23,7 +22,6 @@ import {
 } from './git-remote';
 import {
     NO_REMOTE_HIDEABLE_STATE,
-    NO_UPSTREAM_HIDEABLE_STATE,
     isHidden
 } from './hideable';
 
@@ -33,11 +31,6 @@ const REMOTES = {
         find: (context: RenderContext) => getRemoteInfo('origin', context),
         hideableState: NO_REMOTE_HIDEABLE_STATE,
         placeholder: '无远程'
-    },
-    upstream: {
-        find: getUpstreamRemoteInfo,
-        hideableState: NO_UPSTREAM_HIDEABLE_STATE,
-        placeholder: '无上游'
     }
 };
 

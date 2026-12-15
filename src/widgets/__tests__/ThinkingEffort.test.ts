@@ -11,6 +11,7 @@ import {
     vi
 } from 'vitest';
 
+import { renderWidgetEditor } from '../../tui/widget-editors';
 import type {
     RenderContext,
     StatusJSON,
@@ -476,7 +477,7 @@ describe('ThinkingEffortWidget', () => {
             expect(widget.handleEditorAction(bracketAction, item)?.metadata).toEqual({ brackets: '()' });
             // null hands the action to renderEditor
             expect(widget.handleEditorAction(colorsAction, item)).toBeNull();
-            expect(widget.renderEditor({ widget: item, onComplete: vi.fn(), onCancel: vi.fn(), action: colorsAction })).not.toBeNull();
+            expect(renderWidgetEditor('thinking-effort', { widget: item, onComplete: vi.fn(), onCancel: vi.fn(), action: colorsAction })).not.toBeNull();
         });
 
         it('lists the active options beside the name in the line editor', () => {

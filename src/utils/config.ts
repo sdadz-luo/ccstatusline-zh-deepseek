@@ -18,10 +18,7 @@ import {
     normalizeVersionlessConfig
 } from './migrations';
 import { getPackageVersion } from './terminal';
-import {
-    dropRemovedWidgetTypes,
-    upgradeLegacyWidgetTypes
-} from './widgets';
+import { dropRemovedWidgetTypes } from './widgets';
 
 // Use fs.promises directly (always available in modern Node.js)
 const readFile = fs.promises.readFile;
@@ -310,7 +307,7 @@ export async function loadSettings(): Promise<Settings> {
                 const { updatemessage, ...migrated } = result.data;
                 return {
                     ...migrated,
-                    lines: upgradeLegacyWidgetTypes(migrated.lines)
+                    lines: migrated.lines
                 };
             }
             await writeSettingsJson(rawData, paths);
@@ -318,7 +315,7 @@ export async function loadSettings(): Promise<Settings> {
 
         return {
             ...result.data,
-            lines: dropRemovedWidgetTypes(upgradeLegacyWidgetTypes(result.data.lines))
+            lines: dropRemovedWidgetTypes(result.data.lines)
         };
     } catch (error) {
         console.error('Error loading settings, using defaults:', error);

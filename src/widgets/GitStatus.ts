@@ -1,7 +1,6 @@
 import type { RenderContext } from '../types/RenderContext';
 import type {
     CustomKeybind,
-    WidgetEditorProps,
     WidgetItem
 } from '../types/Widget';
 import { getGitStatus } from '../utils/git';
@@ -10,7 +9,6 @@ import { GitStatusWidgetBase } from './shared/git-status-widget';
 import {
     getSlotSymbol,
     getSymbolKeybind,
-    renderSymbolSlotsEditor,
     type SymbolSlot
 } from './shared/symbol-override';
 
@@ -18,6 +16,8 @@ const CONFLICTS_SLOT: SymbolSlot = { id: 'symbolConflicts', label: '冲突', def
 const STAGED_SLOT: SymbolSlot = { id: 'symbolStaged', label: '已暂存', defaultSymbol: '+' };
 const UNSTAGED_SLOT: SymbolSlot = { id: 'symbolUnstaged', label: '未暂存', defaultSymbol: '*' };
 const UNTRACKED_SLOT: SymbolSlot = { id: 'symbolUntracked', label: '未追踪', defaultSymbol: '?' };
+
+export const GIT_STATUS_SYMBOL_SLOTS: SymbolSlot[] = [CONFLICTS_SLOT, STAGED_SLOT, UNSTAGED_SLOT, UNTRACKED_SLOT];
 
 export class GitStatusWidget extends GitStatusWidgetBase {
     getDefaultColor(): string { return 'yellow'; }
@@ -55,10 +55,6 @@ export class GitStatusWidget extends GitStatusWidgetBase {
 
     getCustomKeybinds(): CustomKeybind[] {
         return [getSymbolKeybind()];
-    }
-
-    renderEditor(props: WidgetEditorProps) {
-        return renderSymbolSlotsEditor(props, [CONFLICTS_SLOT, STAGED_SLOT, UNSTAGED_SLOT, UNTRACKED_SLOT]);
     }
 
     supportsRawValue(): boolean { return false; }

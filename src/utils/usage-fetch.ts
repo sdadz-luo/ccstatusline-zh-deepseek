@@ -12,9 +12,6 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { z } from 'zod';
 
-import type { AccountEmailResult } from '../types/AccountEmail';
-
-import { withCacheLock } from './cache-lock';
 import { getClaudeConfigDir } from './claude-settings';
 import { isExcludedFromProxy } from './no-proxy';
 import {
@@ -35,7 +32,6 @@ import type {
 } from './usage-types';
 import {
     UsageErrorSchema,
-    WEEKLY_MODEL_USAGE_BUCKETS,
     setUsageField
 } from './usage-types';
 
@@ -100,30 +96,15 @@ interface UsageCacheIdentity {
     accessTokenHash: string;
 }
 
-const EXTRA_USAGE_DETAIL_FIELDS = new Set<UsageDataField>([
-    'extraUsageLimit',
-    'extraUsageUsed',
-    'extraUsageUtilization'
-]);
-
-const FABLE_USAGE_FIELDS = new Set<UsageDataField>([
-    'fableUsage',
-    'fableResetAt'
-]);
-
 // Maps each window reset field to the utilization field parsed from the same
 // API bucket. A null bucket (Enterprise accounts have no rate-limit windows,
 // #343) parses to utilization 0 with no resets_at, so once the utilization is
 // cached the missing timestamp is conclusive and refetching cannot produce it.
-// The per-model entries are derived from WEEKLY_MODEL_USAGE_BUCKETS (see
-// usage-types.ts) instead of hand-listed, so this can't drift from the schemas
-// below when a model bucket is added or renamed.
 const WINDOW_RESET_FIELD_SENTINELS: Partial<Record<UsageDataField, UsageDataField>> = {
     sessionResetAt: 'sessionUsage',
     weeklyResetAt: 'weeklyUsage',
     // Only the opencode gateway reports a monthly window.
-    monthlyResetAt: 'monthlyUsage',
-    ...Object.fromEntries(WEEKLY_MODEL_USAGE_BUCKETS.map(bucket => [bucket.resetField, bucket.usageField]))
+    monthlyResetAt: 'monthlyUsage'
 };
 
 const UsageCredentialsSchema = z.object({
@@ -138,32 +119,14 @@ const UsageLockSchema = z.object({
     error: UsageLockErrorSchema.optional()
 });
 
-// The per-model fields (weeklySonnetUsage, weeklyOpusUsage, ...) are declared
-// by hand here and in UsageApiResponseSchema below because Zod object shapes
-// need statically-known keys to keep field-level type inference for the
-// parse* functions further down. usage-fetch.test.ts's schema-parity test
-// asserts both schemas cover every WEEKLY_MODEL_USAGE_BUCKETS entry, so a
-// bucket added to one but not the other fails a test instead of silently
-// dropping data after a cache round-trip.
 const CachedUsageDataSchema = z.object({
     sessionUsage: z.number().nullable().optional(),
     sessionResetAt: z.string().nullable().optional(),
     weeklyUsage: z.number().nullable().optional(),
     weeklyResetAt: z.string().nullable().optional(),
-    weeklySonnetUsage: z.number().nullable().optional(),
-    weeklySonnetResetAt: z.string().nullable().optional(),
-    weeklyOpusUsage: z.number().nullable().optional(),
-    weeklyOpusResetAt: z.string().nullable().optional(),
-    fableUsage: z.number().nullable().optional(),
-    fableResetAt: z.string().nullable().optional(),
     // Only the opencode gateway reports a monthly window.
     monthlyUsage: z.number().nullable().optional(),
     monthlyResetAt: z.string().nullable().optional(),
-    extraUsageEnabled: z.boolean().nullable().optional(),
-    extraUsageLimit: z.number().nullable().optional(),
-    extraUsageUsed: z.number().nullable().optional(),
-    extraUsageUtilization: z.number().nullable().optional(),
-    extraUsageCurrency: z.string().nullable().optional(),
     error: z.string().nullable().optional()
 });
 
@@ -189,27 +152,15 @@ type UsageApiBucket = z.infer<typeof UsageApiBucketSchema>;
 const UsageApiLimitSchema = z.looseObject({
     kind: z.string().nullable().optional(),
     percent: z.number().nullable().optional(),
-    resets_at: z.string().nullable().optional(),
-    scope: z.looseObject({ model: z.looseObject({ display_name: z.string().nullable().optional() }).nullable().optional() }).nullable().catch(null).optional()
+    resets_at: z.string().nullable().optional()
 });
 
 type UsageApiLimit = z.infer<typeof UsageApiLimitSchema>;
 
-// See the comment on CachedUsageDataSchema above re: why the legacy per-model
-// keys are hand-declared rather than generated from WEEKLY_MODEL_USAGE_BUCKETS.
 const UsageApiResponseSchema = z.looseObject({
     five_hour: UsageApiBucketSchema,
     seven_day: UsageApiBucketSchema,
-    seven_day_sonnet: UsageApiBucketSchema,
-    seven_day_opus: UsageApiBucketSchema,
-    limits: z.array(UsageApiLimitSchema).nullable().optional(),
-    extra_usage: z.looseObject({
-        is_enabled: z.boolean().nullable().optional(),
-        monthly_limit: z.number().nullable().optional(),
-        used_credits: z.number().nullable().optional(),
-        utilization: z.number().nullable().optional(),
-        currency: z.string().nullable().optional()
-    }).nullable().optional()
+    limits: z.array(UsageApiLimitSchema).nullable().optional()
 });
 
 // Exposed only so usage-fetch.test.ts can assert schema/registry parity (see
@@ -242,9 +193,6 @@ function findUsageApiLimit(limits: UsageApiLimit[] | null | undefined, kind: str
 // getUsageApiBucketUtilization. Accounts without the quota omit the entry
 // entirely, so this cannot resurrect a phantom window.
 function isPlaceholderUsageApiLimit(limit: UsageApiLimit): boolean {
-    if (limit.scope?.model?.display_name) {
-        return false;
-    }
     return (limit.percent ?? 0) === 0 && (limit.resets_at ?? null) === null;
 }
 
@@ -254,17 +202,6 @@ function getUsageApiLimitPercent(limit: UsageApiLimit | undefined): number | und
 
 function getUsageApiLimitResetAt(limit: UsageApiLimit | undefined): string | undefined {
     return limit && !isPlaceholderUsageApiLimit(limit) ? limit.resets_at ?? undefined : undefined;
-}
-
-// Finds a model's weekly quota in the new limits[] array. Display names can
-// include a model-family prefix (for example "Claude 3.5 Fable"), so matching
-// is case-insensitive and accepts the registry name as a substring.
-function findWeeklyScopedLimit(limits: UsageApiLimit[] | null | undefined, modelDisplayName: string): UsageApiLimit | undefined {
-    const normalizedModelName = modelDisplayName.toLowerCase();
-    return limits?.find(limit => (
-        limit.kind === 'weekly_scoped'
-        && (limit.scope?.model?.display_name ?? '').toLowerCase().includes(normalizedModelName)
-    ));
 }
 
 function parseJsonWithSchema<T>(rawJson: string, schema: z.ZodType<T>): T | null {
@@ -301,19 +238,8 @@ function parseCachedUsageData(rawJson: string): UsageData | null {
         sessionResetAt: parsed.sessionResetAt ?? undefined,
         weeklyUsage: parsed.weeklyUsage ?? undefined,
         weeklyResetAt: parsed.weeklyResetAt ?? undefined,
-        weeklySonnetUsage: parsed.weeklySonnetUsage ?? undefined,
-        weeklySonnetResetAt: parsed.weeklySonnetResetAt ?? undefined,
-        weeklyOpusUsage: parsed.weeklyOpusUsage ?? undefined,
-        weeklyOpusResetAt: parsed.weeklyOpusResetAt ?? undefined,
-        fableUsage: parsed.fableUsage ?? undefined,
-        fableResetAt: parsed.fableResetAt ?? undefined,
         monthlyUsage: parsed.monthlyUsage ?? undefined,
         monthlyResetAt: parsed.monthlyResetAt ?? undefined,
-        extraUsageEnabled: parsed.extraUsageEnabled ?? undefined,
-        extraUsageLimit: parsed.extraUsageLimit ?? undefined,
-        extraUsageUsed: parsed.extraUsageUsed ?? undefined,
-        extraUsageUtilization: parsed.extraUsageUtilization ?? undefined,
-        extraUsageCurrency: parsed.extraUsageCurrency ?? undefined,
         error: parsedError.success ? parsedError.data : undefined
     };
 }
@@ -358,15 +284,6 @@ function tokenHashMatches(cachedHash: string | undefined, identity: UsageCacheId
     return cachedHash === identity.preferredHash || cachedHash === identity.accessTokenHash;
 }
 
-// parsed is a UsageApiResponseSchema-derived looseObject: declared keys (like
-// the legacy seven_day_sonnet/seven_day_opus fallback below) keep their exact
-// types, but looseObject's passthrough means indexing by a dynamic string
-// (bucket.apiBucketKey) only has `unknown` to offer TS -- hence the cast,
-// scoped to this one lookup rather than to the whole parsed object.
-function getLegacyUsageApiBucket(parsed: Record<string, unknown>, apiBucketKey: string): UsageApiBucket {
-    return parsed[apiBucketKey] as UsageApiBucket;
-}
-
 export function parseUsageApiResponse(rawJson: string): UsageData | null {
     const parsed = parseJsonWithSchema(rawJson, UsageApiResponseSchema);
     if (!parsed) {
@@ -380,39 +297,12 @@ export function parseUsageApiResponse(rawJson: string): UsageData | null {
     const sessionLimit = findUsageApiLimit(parsed.limits, 'session');
     const weeklyLimit = findUsageApiLimit(parsed.limits, 'weekly_all');
 
-    const result: UsageData = {
+    return {
         sessionUsage: getUsageApiBucketUtilization(parsed.five_hour) ?? getUsageApiLimitPercent(sessionLimit),
         sessionResetAt: parsed.five_hour?.resets_at ?? getUsageApiLimitResetAt(sessionLimit),
         weeklyUsage: getUsageApiBucketUtilization(parsed.seven_day) ?? getUsageApiLimitPercent(weeklyLimit),
-        weeklyResetAt: parsed.seven_day?.resets_at ?? getUsageApiLimitResetAt(weeklyLimit),
-        extraUsageEnabled: parsed.extra_usage?.is_enabled ?? undefined,
-        extraUsageLimit: parsed.extra_usage?.monthly_limit ?? undefined,
-        extraUsageUsed: parsed.extra_usage?.used_credits ?? undefined,
-        extraUsageUtilization: parsed.extra_usage?.utilization ?? undefined,
-        extraUsageCurrency: parsed.extra_usage?.currency ?? undefined
+        weeklyResetAt: parsed.seven_day?.resets_at ?? getUsageApiLimitResetAt(weeklyLimit)
     };
-
-    for (const bucket of WEEKLY_MODEL_USAGE_BUCKETS) {
-        const scopedLimit = findWeeklyScopedLimit(parsed.limits, bucket.modelDisplayName);
-        const legacyBucket = bucket.apiBucketKey
-            ? getLegacyUsageApiBucket(parsed, bucket.apiBucketKey)
-            : undefined;
-
-        // weekly_scoped is authoritative per field. Legacy flat buckets remain
-        // a fallback for models/API versions that still populate them.
-        setUsageField(
-            result,
-            bucket.usageField,
-            getUsageApiLimitPercent(scopedLimit) ?? getUsageApiBucketUtilization(legacyBucket)
-        );
-        setUsageField(
-            result,
-            bucket.resetField,
-            getUsageApiLimitResetAt(scopedLimit) ?? legacyBucket?.resets_at ?? undefined
-        );
-    }
-
-    return result;
 }
 
 // Memory caches
@@ -511,17 +401,7 @@ function hasRequiredUsageField(data: UsageData, field: UsageDataField): boolean 
         return true;
     }
 
-    // Once the API has reported the extra usage state, missing detail fields are
-    // conclusive: accounts without a configured monthly limit never report
-    // monthly_limit/utilization, so refetching cannot produce them (#413).
-    if (data.extraUsageEnabled !== undefined && EXTRA_USAGE_DETAIL_FIELDS.has(field)) {
-        return true;
-    }
-
-    // Once the API has reported the core usage state, a missing fable window is
-    // conclusive: legacy accounts and non-Fable plans never report a fable
-    // limit, so refetching cannot produce it.
-    return (data.sessionUsage !== undefined || data.weeklyUsage !== undefined) && FABLE_USAGE_FIELDS.has(field);
+    return false;
 }
 
 function hasRequiredUsageFields(data: UsageData, requiredFields: readonly UsageDataField[] = []): boolean {
@@ -866,16 +746,6 @@ function dropResetWindows(data: UsageData, now: number): UsageData {
     return result;
 }
 
-/**
- * The login whose usage the status line shows: the usage cache's fingerprint
- * of it (see getUsageCacheIdentity), or null with no OAuth login found. It
- * stays the same across access-token refreshes, and changes with /login.
- */
-export function getUsageLoginFingerprint(): string | null {
-    const credentials = getUsageCredentialsWithBackoff(Math.floor(Date.now() / 1000));
-    return credentials ? getUsageCacheIdentity(credentials).preferredHash : null;
-}
-
 function readStaleUsageCache(cacheIdentity: UsageCacheIdentity | null, now: number, source: UsageSource = 'claude'): { data: UsageData; fetchedAtMs: number } | null {
     try {
         const fetchedAtMs = fs.statSync(getUsageFilePath('json')).mtimeMs;
@@ -1050,7 +920,6 @@ function parseRetryAfterSeconds(headerValue: string | string[] | undefined, nowM
 
 const USAGE_API_HOST = 'api.anthropic.com';
 const USAGE_API_PATH = '/api/oauth/usage';
-const PROFILE_API_PATH = '/api/oauth/profile';
 const USAGE_API_TIMEOUT_MS = 5000;
 
 function getUsageApiHost(source: UsageSource): string {
@@ -1156,17 +1025,6 @@ async function fetchFromUsageApi(token: string, source: UsageSource = 'claude', 
     });
 }
 
-// The fingerprint of the login fetchUsageData last resolved, so per-login
-// state outside the usage cache (today's spend) stays with that login.
-let lastUsageAccountKey: string | null = null;
-// That login's credentials, which lookUpUsageAccount asks about.
-let lastUsageCredentials: UsageCredentials | null = null;
-
-/** The token fingerprint of the login the last usage fetch used, or null when none was found. */
-export function getUsageAccountKey(): string | null {
-    return lastUsageAccountKey;
-}
-
 export async function fetchUsageData(options: FetchUsageDataOptions = {}): Promise<UsageData> {
     const now = Math.floor(Date.now() / 1000);
     const requiredFields = options.requiredFields ?? [];
@@ -1196,8 +1054,6 @@ export async function fetchUsageData(options: FetchUsageDataOptions = {}): Promi
     const cacheIdentity: UsageCacheIdentity | null = credentials
         ? getUsageCacheIdentity(credentials)
         : (token ? { preferredHash: fingerprintUsageToken(token), accessTokenHash: fingerprintUsageToken(token) } : null);
-    lastUsageAccountKey = source === 'claude' ? (cacheIdentity?.preferredHash ?? null) : null;
-    lastUsageCredentials = credentials;
 
     if (!forceRefresh) {
         // Check file cache
@@ -1306,311 +1162,4 @@ export async function fetchUsageData(options: FetchUsageDataOptions = {}): Promi
         writeUsageLock(now + LOCK_MAX_AGE, 'parse-error');
         return getStaleUsageOrError('parse-error', now, cacheIdentity, LOCK_MAX_AGE, requiredFields, source);
     }
-}
-
-// Today's extra usage spend (daily-spend.ts) has to stay with a login for the
-// whole UTC day, and the token fingerprint doesn't: Claude Code saves a new
-// refresh token each time it refreshes the access token. The profile endpoint
-// names the account and organization the credentials belong to, which a
-// refresh doesn't change. Each fingerprint is looked up once, by the profile
-// request fetchAccountEmail also makes (lookUpProfile), and the answer kept in
-// usage-account.json.
-const USAGE_ACCOUNT_CACHE_FILE = path.join(CACHE_DIR, 'usage-account.json');
-// Each token refresh adds a fingerprint, a few a day per login; this keeps a
-// few days of them for the logins used side by side.
-const MAX_CACHED_USAGE_ACCOUNTS = 32;
-
-// Each entry names its fingerprint's account.
-const UsageAccountEntriesSchema = z.array(z.object({
-    tokenHash: z.string(),
-    accountKey: z.string().min(1)
-}));
-
-type UsageAccountEntry = z.infer<typeof UsageAccountEntriesSchema>[number];
-
-/** A login told apart by its account rather than its tokens. */
-export interface UsageAccount {
-    /** The same across token refreshes; another account or organization never has it. */
-    key: string;
-    /** The token fingerprints known to belong to it, newest first. */
-    fingerprints: string[];
-}
-
-function readUsageAccountEntries(): UsageAccountEntry[] {
-    try {
-        return parseJsonWithSchema(fs.readFileSync(USAGE_ACCOUNT_CACHE_FILE, 'utf8'), UsageAccountEntriesSchema) ?? [];
-    } catch {
-        return [];
-    }
-}
-
-function withUsageAccountEntry(entries: UsageAccountEntry[], entry: UsageAccountEntry): UsageAccountEntry[] {
-    return [entry, ...entries.filter(existing => existing.tokenHash !== entry.tokenHash)].slice(0, MAX_CACHED_USAGE_ACCOUNTS);
-}
-
-function findUsageAccount(tokenHash: string): UsageAccount | null {
-    const entries = readUsageAccountEntries();
-    const accountKey = entries.find(entry => entry.tokenHash === tokenHash)?.accountKey;
-    return accountKey === undefined
-        ? null
-        : { key: accountKey, fingerprints: entries.filter(entry => entry.accountKey === accountKey).map(entry => entry.tokenHash) };
-}
-
-// Under the lock: lookups for two logins can answer side by side.
-function storeUsageAccountEntry(entry: UsageAccountEntry): void {
-    try {
-        ensureCacheDirExists();
-        withCacheLock(USAGE_ACCOUNT_CACHE_FILE, () => {
-            writeCacheFileAtomically(USAGE_ACCOUNT_CACHE_FILE, JSON.stringify(withUsageAccountEntry(readUsageAccountEntries(), entry)));
-        });
-    } catch {
-        // Not kept, so the next render looks it up again
-    }
-}
-
-// Claude Code records the signed-in account in .claude.json (oauthAccount)
-// at login and does not rewrite it when the credentials change underneath, so
-// that record can name a different account than the one the credentials, and
-// the usage above, belong to (#538). The profile endpoint answers for the
-// credentials themselves.
-// Read the old shared cache for existing entries, but never modify it.
-const LEGACY_ACCOUNT_EMAIL_CACHE_FILE = path.join(CACHE_DIR, 'account-email.json');
-function getAccountEmailPath(tokenHash: string, suffix: 'json' | 'lock' | 'inflight'): string {
-    return path.join(CACHE_DIR, `account-email-${tokenHash}.${suffix}`);
-}
-
-const ProfileApiResponseSchema = z.looseObject({ account: z.looseObject({ email: z.string().min(1).nullable().optional() }).nullable().optional() });
-// The fields Claude Code itself requires of this response, parsed apart from
-// the email so that neither part's absence costs the other.
-const ProfileAccountIdsSchema = z.looseObject({
-    account: z.looseObject({ uuid: z.string().min(1) }),
-    organization: z.looseObject({ uuid: z.string().min(1) })
-});
-const CachedAccountEmailSchema = z.object({
-    tokenHash: z.string(),
-    email: z.string().min(1)
-});
-const AccountEmailLockSchema = z.object({
-    blockedUntil: z.number(),
-    tokenHash: z.string()
-});
-
-function readCachedAccountEmail(tokenHash: string): string | null {
-    try {
-        const entry = parseJsonWithSchema(fs.readFileSync(getAccountEmailPath(tokenHash, 'json'), 'utf8'), CachedAccountEmailSchema);
-        if (entry?.tokenHash === tokenHash) {
-            return entry.email;
-        }
-    } catch {
-        // Try a matching entry from the previous shared cache.
-    }
-    try {
-        const entries = parseJsonWithSchema(fs.readFileSync(LEGACY_ACCOUNT_EMAIL_CACHE_FILE, 'utf8'), z.array(CachedAccountEmailSchema));
-        return entries?.find(entry => entry.tokenHash === tokenHash)?.email ?? null;
-    } catch {
-        return null;
-    }
-}
-
-function writeCachedAccountEmail(tokenHash: string, email: string, owner: string): void {
-    const cachePath = getAccountEmailPath(tokenHash, 'json');
-    const tempPath = `${cachePath}.${owner}.tmp`;
-    try {
-        fs.writeFileSync(tempPath, JSON.stringify({ tokenHash, email }), { mode: 0o600, flag: 'wx' });
-        fs.renameSync(tempPath, cachePath);
-    } catch {
-        // Ignore cache write errors.
-    } finally {
-        try {
-            fs.unlinkSync(tempPath);
-        } catch {
-            // Already renamed or never created.
-        }
-    }
-}
-
-// Hold an exclusive lease across the request and its cache/backoff writes.
-// A crashed render cannot block future lookups indefinitely. The lease is
-// longer than the five-second request deadline; an expired owner cannot write.
-const AccountEmailLeaseSchema = z.object({ owner: z.string(), expiresAt: z.number() });
-function acquireAccountEmailLease(tokenHash: string, now: number): string | null {
-    const leasePath = getAccountEmailPath(tokenHash, 'inflight');
-    const owner = randomBytes(16).toString('hex');
-    try {
-        ensureCacheDirExists();
-        try {
-            const existing = fs.readFileSync(leasePath, 'utf8');
-            const lease = parseJsonWithSchema(existing, AccountEmailLeaseSchema);
-            const stale = lease
-                ? lease.expiresAt <= now || lease.expiresAt > now + LOCK_MAX_AGE
-                : Math.abs(now - fs.statSync(leasePath).mtimeMs / 1000) > LOCK_MAX_AGE;
-            if (stale) {
-                fs.unlinkSync(leasePath);
-            }
-        } catch {
-            // Missing lease: exclusive creation below arbitrates contenders.
-        }
-        fs.writeFileSync(leasePath, JSON.stringify({ owner, expiresAt: now + LOCK_MAX_AGE }), { flag: 'wx', mode: 0o600 });
-        return owner;
-    } catch {
-        return null;
-    }
-}
-
-function ownsAccountEmailLease(tokenHash: string, owner: string): boolean {
-    try {
-        const lease = parseJsonWithSchema(fs.readFileSync(getAccountEmailPath(tokenHash, 'inflight'), 'utf8'), AccountEmailLeaseSchema);
-        return lease?.owner === owner && lease.expiresAt > Math.floor(Date.now() / 1000);
-    } catch {
-        return false;
-    }
-}
-
-function releaseAccountEmailLease(tokenHash: string, owner: string): void {
-    try {
-        if (ownsAccountEmailLease(tokenHash, owner)) {
-            fs.unlinkSync(getAccountEmailPath(tokenHash, 'inflight'));
-        }
-    } catch {
-        // Best-effort cleanup; an abandoned lease expires.
-    }
-}
-
-// A failed lookup holds off only the login it failed for. The deadline is
-// bounded like the usage lock's, so one written under a wrong clock cannot
-// stop lookups for good.
-function readAccountEmailBackoff(tokenHash: string, now: number): number {
-    try {
-        const lock = parseJsonWithSchema(fs.readFileSync(getAccountEmailPath(tokenHash, 'lock'), 'utf8'), AccountEmailLockSchema);
-        return lock?.tokenHash === tokenHash && lock.blockedUntil > now && lock.blockedUntil <= now + MAX_LOCK_HORIZON
-            ? lock.blockedUntil
-            : 0;
-    } catch {
-        return 0;
-    }
-}
-
-function writeAccountEmailLock(tokenHash: string, blockedUntil: number): void {
-    try {
-        ensureCacheDirExists();
-        const deadline = Math.max(blockedUntil, readAccountEmailBackoff(tokenHash, Math.floor(Date.now() / 1000)));
-        fs.writeFileSync(getAccountEmailPath(tokenHash, 'lock'), JSON.stringify({ blockedUntil: deadline, tokenHash }));
-    } catch {
-        // Ignore lock file errors
-    }
-}
-
-interface ProfileAnswer {
-    email: string | null;
-    // The account and organization, fingerprinted like the tokens so that
-    // neither cache file names them
-    accountKey: string | null;
-}
-
-function parseProfileAnswer(body: string): ProfileAnswer {
-    const ids = parseJsonWithSchema(body, ProfileAccountIdsSchema);
-    const accountId = ids ? `${ids.organization.uuid}/${ids.account.uuid}` : null;
-    return {
-        email: parseJsonWithSchema(body, ProfileApiResponseSchema)?.account?.email ?? null,
-        accountKey: accountId === null ? null : `account:${fingerprintUsageToken(accountId)}`
-    };
-}
-
-// One profile request per login answers both fetchAccountEmail and
-// lookUpUsageAccount, each keeping its part in its own cache. It runs under
-// the login's lease, and when it leaves out the part the caller asked for,
-// it holds that login off. Null when held off, when the lease is another
-// render's, or when isAnswered finds that render has answered.
-async function lookUpProfile(
-    credentials: UsageCredentials,
-    tokenHash: string,
-    part: keyof ProfileAnswer,
-    isAnswered: () => boolean
-): Promise<ProfileAnswer | null> {
-    const now = Math.floor(Date.now() / 1000);
-    if (readAccountEmailBackoff(tokenHash, now)) {
-        return null;
-    }
-    const owner = acquireAccountEmailLease(tokenHash, now);
-    if (owner === null) {
-        return null;
-    }
-
-    try {
-        // Another render may have finished between the caller's read and the lease.
-        if (isAnswered() || readAccountEmailBackoff(tokenHash, Math.floor(Date.now() / 1000))) {
-            return null;
-        }
-        const response = await fetchFromUsageApi(credentials.accessToken, 'claude', USAGE_API_TIMEOUT_MS, PROFILE_API_PATH)
-            .catch((): UsageApiFetchResult => ({ kind: 'error' }));
-        if (!ownsAccountEmailLease(tokenHash, owner)) {
-            return null;
-        }
-        const answer = response.kind === 'success' ? parseProfileAnswer(response.body) : { email: null, accountKey: null };
-        if (answer.email !== null) {
-            writeCachedAccountEmail(tokenHash, answer.email, owner);
-        }
-        if (answer.accountKey !== null) {
-            storeUsageAccountEntry({ tokenHash, accountKey: answer.accountKey });
-        }
-        if (answer[part] === null) {
-            // Kept within the horizon readAccountEmailBackoff trusts, or a
-            // Retry-After further off would be read back as no backoff at all
-            const responseTime = Math.floor(Date.now() / 1000);
-            writeAccountEmailLock(tokenHash, responseTime + (response.kind === 'rate-limited' ? Math.min(response.retryAfterSeconds, MAX_LOCK_HORIZON) : LOCK_MAX_AGE));
-        }
-        return answer;
-    } finally {
-        releaseAccountEmailLease(tokenHash, owner);
-    }
-}
-
-/**
- * The account and organization the last usage fetch's credentials belong to,
- * or null without credentials or while the lookup fails. Asks the profile
- * endpoint at most once per token fingerprint per backoff: 30 seconds after a
- * failure, or a 429's Retry-After, up to a day.
- */
-export async function lookUpUsageAccount(): Promise<UsageAccount | null> {
-    const credentials = lastUsageCredentials;
-    const tokenHash = lastUsageAccountKey;
-    if (!credentials || tokenHash === null) {
-        return null;
-    }
-
-    const cached = findUsageAccount(tokenHash);
-    if (cached) {
-        return cached;
-    }
-
-    const answer = await lookUpProfile(credentials, tokenHash, 'accountKey', () => findUsageAccount(tokenHash) !== null);
-    // Read back for the account's other fingerprints, or another render's answer
-    const accountKey = answer?.accountKey;
-    return findUsageAccount(tokenHash) ?? (accountKey ? { key: accountKey, fingerprints: [tokenHash] } : null);
-}
-
-/**
- * Distinguish no OAuth login from a failed lookup for an existing login so
- * the widget never substitutes an unverified account snapshot after failure.
- * Successful answers are cached per login across access-token refreshes.
- */
-export async function fetchAccountEmail(): Promise<AccountEmailResult> {
-    const now = Math.floor(Date.now() / 1000);
-    const credentials = getUsageCredentialsWithBackoff(now);
-    if (!credentials) {
-        return { status: 'no-credentials' };
-    }
-
-    // Keyed like the usage cache: a refreshed access token keeps the entry,
-    // and a different login is looked up again.
-    const tokenHash = getUsageCacheIdentity(credentials).preferredHash;
-    const cached = readCachedAccountEmail(tokenHash);
-    if (cached !== null) {
-        return { status: 'available', email: cached };
-    }
-
-    const answer = await lookUpProfile(credentials, tokenHash, 'email', () => readCachedAccountEmail(tokenHash) !== null);
-    // Without an answer of its own, another render's may be cached
-    const email = answer ? answer.email : readCachedAccountEmail(tokenHash);
-    return email === null ? { status: 'unavailable' } : { status: 'available', email };
 }

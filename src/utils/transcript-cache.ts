@@ -11,7 +11,7 @@ import { getSubagentTranscriptPaths } from './subagent-paths';
 
 const CACHE_DIR = path.join(os.homedir(), '.cache', 'ccstatusline', 'transcript-cache');
 // Bumped whenever the cached shape changes; older files then miss and are replaced.
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 // One file per transcript path (the latest options key wins), so growth follows
 // distinct sessions rather than repaints. Prune beyond this many files.
 const MAX_CACHE_FILES = 200;
@@ -44,13 +44,11 @@ interface CachedTranscriptAnalysis {
 export function buildTranscriptOptionsKey(options: TranscriptAnalysisOptions): string {
     const windows = [...(options.speedWindowSeconds ?? [])].sort((a, b) => a - b);
     return JSON.stringify({
-        sessionDuration: options.includeSessionDuration === true,
         speedMetrics: options.includeSpeedMetrics === true,
         subagents: options.includeSubagents === true,
         speedWindows: windows,
         compaction: options.includeCompactionStats === true,
-        thinkingEffort: options.includeThinkingEffort === true,
-        sessionName: options.includeSessionName === true
+        thinkingEffort: options.includeThinkingEffort === true
     });
 }
 

@@ -55,8 +55,10 @@ const CURSOR_TOGGLE_KEYBIND: CustomKeybind = { key: 't', label: '(t)时间游标
 const DATE_TOGGLE_KEYBIND: CustomKeybind = { key: 't', label: '(t)时间戳', action: 'toggle-date' };
 const HOUR_FORMAT_TOGGLE_KEYBIND: CustomKeybind = { key: 'f', label: '12/24 小时(f)', action: 'toggle-hour-format' };
 const WEEKDAY_TOGGLE_KEYBIND: CustomKeybind = { key: 'w', label: '(w)星期', action: 'toggle-weekday' };
-const TIMEZONE_KEYBIND: CustomKeybind = { key: 'z', label: '时区(z)', action: 'edit-timezone' };
-const LOCALE_KEYBIND: CustomKeybind = { key: 'l', label: '(l)地区', action: 'edit-locale' };
+export const TIMEZONE_EDITOR_ACTION = 'edit-timezone';
+export const LOCALE_EDITOR_ACTION = 'edit-locale';
+const TIMEZONE_KEYBIND: CustomKeybind = { key: 'z', label: '时区(z)', action: TIMEZONE_EDITOR_ACTION };
+const LOCALE_KEYBIND: CustomKeybind = { key: 'l', label: '(l)地区', action: LOCALE_EDITOR_ACTION };
 
 export function getUsageDisplayMode(item: WidgetItem): UsageDisplayMode {
     const mode = item.metadata?.display;

@@ -1,5 +1,3 @@
-import type React from 'react';
-
 import type { RenderContext } from '../types/RenderContext';
 import type { Settings } from '../types/Settings';
 import type {
@@ -7,7 +5,6 @@ import type {
     HideableState,
     Widget,
     WidgetEditorDisplay,
-    WidgetEditorProps,
     WidgetItem
 } from '../types/Widget';
 import { resolveNumberFormat } from '../utils/number-format';
@@ -19,15 +16,7 @@ import {
 } from '../utils/usage';
 
 import { isHidden } from './shared/hideable';
-import {
-    LOCALE_EDITOR_ACTION,
-    renderUsageLocaleEditor
-} from './shared/locale-editor';
 import { formatRawOrLabeledValue } from './shared/raw-or-labeled';
-import {
-    TIMEZONE_EDITOR_ACTION,
-    renderUsageTimezoneEditor
-} from './shared/timezone-editor';
 import {
     SESSION_UNDER_LIMIT_HIDEABLE_STATE,
     USAGE_NO_DATA_HIDEABLE_STATE,
@@ -177,18 +166,6 @@ export class BlockResetTimerWidget implements Widget {
             includeLocale: true,
             includeTimezone: true
         });
-    }
-
-    renderEditor(props: WidgetEditorProps): React.ReactElement | null {
-        if (props.action === LOCALE_EDITOR_ACTION) {
-            return renderUsageLocaleEditor(props);
-        }
-
-        if (props.action === TIMEZONE_EDITOR_ACTION) {
-            return renderUsageTimezoneEditor(props);
-        }
-
-        return null;
     }
 
     supportsRawValue(): boolean { return true; }

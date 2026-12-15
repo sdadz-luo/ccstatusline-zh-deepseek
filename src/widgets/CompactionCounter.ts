@@ -9,7 +9,6 @@ import type {
     HideableState,
     Widget,
     WidgetEditorDisplay,
-    WidgetEditorProps,
     WidgetItem
 } from '../types/Widget';
 import { ZERO_COMPACTION_STATS } from '../utils/compaction';
@@ -31,7 +30,6 @@ import {
 import {
     getSlotSymbol,
     getSymbolKeybind,
-    renderSymbolSlotsEditor,
     type SymbolSlot
 } from './shared/symbol-override';
 
@@ -61,7 +59,9 @@ const METRIC_LABELS: Record<CompactionMetric, string> = {
     unknown: '未知',
     reclaimed: '已回收'
 };
-const RECLAIMED_SLOT: SymbolSlot = { id: 'symbolReclaimed', label: '已回收', defaultSymbol: '↓' };
+export const RECLAIMED_SLOT: SymbolSlot = { id: 'symbolReclaimed', label: '已回收', defaultSymbol: '↓' };
+
+export const COMPACTION_SYMBOL_SLOTS: SymbolSlot[] = [RECLAIMED_SLOT];
 const ZERO_HIDEABLE_STATE: HideableState = { key: 'zero', label: '计数为零时' };
 const SAMPLE_STATS: CompactionData = Object.freeze({
     count: 2,
@@ -266,10 +266,6 @@ export class CompactionCounterWidget implements Widget {
         );
 
         return keybinds;
-    }
-
-    renderEditor(props: WidgetEditorProps) {
-        return renderSymbolSlotsEditor(props, [RECLAIMED_SLOT]);
     }
 
     supportsRawValue(): boolean { return false; }

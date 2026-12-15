@@ -18,6 +18,7 @@ import {
 } from '../../../utils/widgets';
 import { EDIT_HIDE_STATES_ACTION } from '../../../widgets/shared/hideable';
 import { EDIT_LABEL_ACTION } from '../../../widgets/shared/raw-or-labeled';
+import { hasWidgetEditor } from '../../widget-editors';
 
 export type WidgetPickerAction = 'change' | 'add' | 'insert';
 export type WidgetPickerLevel = 'category' | 'widget';
@@ -503,10 +504,10 @@ export function handleNormalInputMode({
                         const newWidgets = [...widgets];
                         newWidgets[selectedIndex] = updatedWidget;
                         onUpdate(newWidgets);
-                    } else if (widgetImpl.renderEditor) {
+                    } else if (hasWidgetEditor(currentWidget.type)) {
                         setCustomEditorWidget({ widget: currentWidget, impl: widgetImpl, action: matchedKeybind.action });
                     }
-                } else if (widgetImpl.renderEditor) {
+                } else if (hasWidgetEditor(currentWidget.type)) {
                     setCustomEditorWidget({ widget: currentWidget, impl: widgetImpl, action: matchedKeybind.action });
                 }
             }

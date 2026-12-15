@@ -11,15 +11,13 @@ import {
 } from 'vitest';
 
 import { waitFor } from '../../../tui/__tests__/helpers/wait-for-ink';
+import { UsageLocaleEditor } from '../../../tui/editors/locale-editor';
 import type { WidgetItem } from '../../../types/Widget';
 import {
     DEFAULT_RESET_LOCALE,
     canonicalizeLocale
 } from '../../../utils/locales';
-import {
-    LOCALE_EDITOR_ACTION,
-    UsageLocaleEditor
-} from '../locale-editor';
+import { LOCALE_EDITOR_ACTION } from '../usage-display';
 
 class MockTtyStream extends PassThrough {
     isTTY = true;

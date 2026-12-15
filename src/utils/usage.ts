@@ -1,12 +1,7 @@
 export {
-    fetchAccountEmail,
     fetchUsageData,
-    getUsageAccountKey,
     getUsageFetchedAtMs,
-    getUsageLoginFingerprint,
-    isStaleUsageFallback,
-    lookUpUsageAccount,
-    type UsageAccount
+    isStaleUsageFallback
 } from './usage-fetch';
 export {
     formatUsageDuration,
@@ -16,11 +11,8 @@ export {
     getUsageWindowFromResetAt,
     getWeeklyUsageWindowFromResetAt,
     makeUsageProgressBar,
-    resolveFableUsageWindow,
     resolveMonthlyUsageWindow,
     resolveUsageWindowWithFallback,
-    resolveWeeklyOpusUsageWindow,
-    resolveWeeklySonnetUsageWindow,
     resolveWeeklyUsageWindow
 } from './usage-windows';
 export {

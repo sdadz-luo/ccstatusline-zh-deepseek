@@ -8,6 +8,11 @@ import type { RenderContext } from '../../types/RenderContext';
 import { DEFAULT_SETTINGS } from '../../types/Settings';
 import type { WidgetItem } from '../../types/Widget';
 import { preRenderAllWidgets } from '../renderer';
+import * as widgetsModule from '../widgets';
+
+import { installWidgetFixtures } from './widget-fixtures';
+
+installWidgetFixtures(widgetsModule);
 
 const context: RenderContext = { isPreview: false, terminalWidth: 200 };
 

@@ -28,7 +28,6 @@ import {
     getThinkingEffortUpdate,
     type ResolvedThinkingEffort
 } from './jsonl-metadata';
-import { getSessionNameFromRecord } from './jsonl-session';
 import { getSubagentTranscriptPaths } from './subagent-paths';
 import {
     buildTranscriptOptionsKey,
@@ -45,22 +44,18 @@ export interface SpeedMetricsCollection {
 }
 
 export interface TranscriptAnalysisOptions {
-    includeSessionDuration?: boolean;
     includeSpeedMetrics?: boolean;
     includeSubagents?: boolean;
     speedWindowSeconds?: number[];
     includeCompactionStats?: boolean;
     includeThinkingEffort?: boolean;
-    includeSessionName?: boolean;
 }
 
 export interface TranscriptAnalysis {
     tokenMetrics: TokenMetrics;
-    sessionDuration: string | null;
     speedMetricsCollection: SpeedMetricsCollection | null;
     compactionData: CompactionData | null;
     thinkingEffort: ResolvedThinkingEffort | undefined;
-    sessionName: string | null;
     /** Agent ids the transcript references; recorded so subagent files can be fingerprinted. */
     agentIds?: string[];
 }
@@ -69,11 +64,9 @@ interface TranscriptScanOptions extends TranscriptAnalysisOptions { includeToken
 
 interface TranscriptScanResult {
     tokenMetrics: TokenMetrics | null;
-    sessionDuration: string | null;
     speedMetricsCollection: SpeedMetricsCollection | null;
     compactionData: CompactionData | null;
     thinkingEffort: ResolvedThinkingEffort | undefined;
-    sessionName: string | null;
     agentIds: string[];
 }
 
@@ -744,27 +737,6 @@ function buildSpeedMetricsCollection(collected: CollectedSpeedMetrics[], windowS
     };
 }
 
-function formatSessionDuration(firstTimestampMs: number | null, lastTimestampMs: number | null): string | null {
-    if (firstTimestampMs === null || lastTimestampMs === null) {
-        return null;
-    }
-
-    const totalMinutes = Math.floor((lastTimestampMs - firstTimestampMs) / (1000 * 60));
-    if (totalMinutes < 1) {
-        return '<1m';
-    }
-
-    const hours = Math.floor(totalMinutes / 60);
-    const minutes = totalMinutes % 60;
-    if (hours === 0) {
-        return `${minutes}m`;
-    }
-    if (minutes === 0) {
-        return `${hours}hr`;
-    }
-    return `${hours}hr ${minutes}m`;
-}
-
 function normalizeSpeedWindows(windowSeconds: number[] | undefined): number[] {
     return Array.from(
         new Set(
@@ -778,7 +750,6 @@ function normalizeSpeedWindows(windowSeconds: number[] | undefined): number[] {
 function createEmptyScanResult(options: TranscriptScanOptions, speedWindows: number[]): TranscriptScanResult {
     return {
         tokenMetrics: options.includeTokenMetrics ? createEmptyTokenMetrics() : null,
-        sessionDuration: null,
         speedMetricsCollection: options.includeSpeedMetrics
             ? {
                 sessionAverage: createEmptySpeedMetrics(),
@@ -787,7 +758,6 @@ function createEmptyScanResult(options: TranscriptScanOptions, speedWindows: num
             : null,
         compactionData: options.includeCompactionStats ? createCompactionStats() : null,
         thinkingEffort: undefined,
-        sessionName: null,
         agentIds: []
     };
 }
@@ -812,26 +782,16 @@ async function scanTranscriptWithOutcome(transcriptPath: string, options: Transc
     const referencedAgentIds = options.includeSubagents === true
         ? new Set<string>()
         : null;
-    let firstTimestampMs: number | null = null;
-    let lastTimestampMs: number | null = null;
     let thinkingEffort: ResolvedThinkingEffort | undefined;
-    let sessionName: string | null = null;
-    let automaticTitle: string | null = null;
 
     try {
         for await (const line of iterateJsonlLines(transcriptPath)) {
             const data = parseJsonlLine(line) as TranscriptLine | null;
-            const needsTimestamp = options.includeSessionDuration === true
-                || speedState !== null
-                || Boolean(data?.message?.usage);
+            const needsTimestamp = speedState !== null || Boolean(data?.message?.usage);
             const timestampMs = needsTimestamp ? parseTimestampMs(data?.timestamp) : null;
 
             if (tokenState) {
                 collectTokenMetricRecord(tokenState, data, timestampMs);
-            }
-            if (options.includeSessionDuration && timestampMs !== null) {
-                firstTimestampMs ??= timestampMs;
-                lastTimestampMs = timestampMs;
             }
             if (speedState) {
                 collectSpeedMetricRecord(speedState, data, timestampMs, true);
@@ -849,10 +809,6 @@ async function scanTranscriptWithOutcome(transcriptPath: string, options: Transc
                 if (update) {
                     thinkingEffort = update.effort;
                 }
-            }
-            if (options.includeSessionName) {
-                sessionName = getSessionNameFromRecord(data) ?? sessionName;
-                automaticTitle = getSessionNameFromRecord(data, 'ai-title') ?? automaticTitle;
             }
         }
 
@@ -880,13 +836,9 @@ async function scanTranscriptWithOutcome(transcriptPath: string, options: Transc
         return {
             result: {
                 tokenMetrics: tokenState ? finishTokenMetrics(tokenState) : null,
-                sessionDuration: options.includeSessionDuration
-                    ? formatSessionDuration(firstTimestampMs, lastTimestampMs)
-                    : null,
                 speedMetricsCollection,
                 compactionData,
                 thinkingEffort,
-                sessionName: sessionName ?? automaticTitle,
                 agentIds: referencedAgentIds ? [...referencedAgentIds] : []
             },
             failed: false
@@ -917,11 +869,9 @@ function transcriptStillMatches(transcriptPath: string, snapshot: TranscriptCach
 function buildTranscriptAnalysis(result: TranscriptScanResult): TranscriptAnalysis {
     return {
         tokenMetrics: result.tokenMetrics ?? createEmptyTokenMetrics(),
-        sessionDuration: result.sessionDuration,
         speedMetricsCollection: result.speedMetricsCollection,
         compactionData: result.compactionData,
         thinkingEffort: result.thinkingEffort,
-        sessionName: result.sessionName,
         agentIds: result.agentIds
     };
 }
@@ -1067,11 +1017,6 @@ export interface SpeedMetricsCollectionOptions {
 export async function getTokenMetrics(transcriptPath: string): Promise<TokenMetrics> {
     const result = await scanTranscript(transcriptPath, { includeTokenMetrics: true });
     return result.tokenMetrics ?? createEmptyTokenMetrics();
-}
-
-export async function getSessionDuration(transcriptPath: string): Promise<string | null> {
-    const result = await scanTranscript(transcriptPath, { includeSessionDuration: true });
-    return result.sessionDuration;
 }
 
 export async function getSpeedMetricsCollection(

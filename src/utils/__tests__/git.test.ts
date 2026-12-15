@@ -16,14 +16,10 @@ import * as executablePath from '../executable-path';
 import {
     clearGitCache,
     execGit,
-    getGitChangeCounts,
-    getGitConflictCount,
-    getGitFileStatusCounts,
     getGitStatus,
     isInsideGitWorkTree,
     resolveGitCwd,
-    runGit,
-    runGitArgs
+    runGit
 } from '../git';
 import { GIT_HARDENING_ARGS } from '../git-hardening';
 
@@ -119,47 +115,6 @@ describe('git utils', () => {
                 fs.rmSync(tempPath, { recursive: true, force: true });
             }
         }
-    });
-
-    describe('getGitConflictCount', () => {
-        it('preserves whitespace in paths and deduplicates stages', () => {
-            const filenames = ['a b.txt', 'a  b.txt', 'tab\tname.txt', 'line\nname.txt', 'trailing.txt '];
-            mockExecFileSync.mockReturnValueOnce(filenames.flatMap(filename => [1, 2, 3].map(stage => `100644 hash ${stage}\t${filename}\0`)).join(''));
-
-            expect(getGitConflictCount({})).toBe(filenames.length);
-            expect(mockExecFileSync.mock.calls[0]?.[1]).toEqual([...GIT_HARDENING_ARGS, 'ls-files', '--unmerged', '-z']);
-            expect(mockExecFileSync.mock.calls[0]?.[2]).toEqual(expect.objectContaining({ encoding: 'latin1' }));
-        });
-
-        it('keeps byte-preserving results separate from UTF-8 memory and persistent cache entries', () => {
-            useTempHome();
-            const { root } = createGitRepo();
-            const context: RenderContext = { data: { cwd: root } };
-            const args = ['ls-files', '--unmerged', '-z'];
-            const bytes = Buffer.from('100644 hash 1\tfile-\xfe.txt\0' + '100644 hash 2\tfile-\xff.txt\0', 'latin1');
-            mockExecFileSync.mockReturnValueOnce(bytes.toString('utf8'));
-            mockExecFileSync.mockReturnValueOnce(bytes.toString('latin1'));
-
-            expect(runGitArgs(args, context)).toBe(bytes.toString('utf8'));
-            expect(getGitConflictCount(context)).toBe(2);
-            expect(getGitConflictCount(context)).toBe(2);
-            clearGitCache();
-            expect(getGitConflictCount(context)).toBe(2);
-            expect(runGitArgs(args, context)).toBe(bytes.toString('utf8'));
-            expect(mockExecFileSync.mock.calls).toHaveLength(2);
-        });
-
-        it('returns zero when there are no conflicts', () => {
-            mockExecFileSync.mockReturnValueOnce('');
-
-            expect(getGitConflictCount({})).toBe(0);
-        });
-
-        it('returns zero when git fails', () => {
-            mockExecFileSync.mockImplementation(() => { throw new Error('git failed'); });
-
-            expect(getGitConflictCount({})).toBe(0);
-        });
     });
 
     describe('resolveGitCwd', () => {
@@ -628,37 +583,6 @@ describe('git utils', () => {
         });
     });
 
-    describe('getGitChangeCounts', () => {
-        it('sums staged and unstaged insertions/deletions', () => {
-            mockExecFileSync.mockReturnValueOnce('1 file changed, 2 insertions(+), 1 deletion(-)');
-            mockExecFileSync.mockReturnValueOnce('1 file changed, 3 insertions(+), 4 deletions(-)');
-
-            expect(getGitChangeCounts({})).toEqual({
-                insertions: 5,
-                deletions: 5
-            });
-        });
-
-        it('handles singular insertion/deletion forms', () => {
-            mockExecFileSync.mockReturnValueOnce('1 file changed, 1 insertion(+), 1 deletion(-)');
-            mockExecFileSync.mockReturnValueOnce('');
-
-            expect(getGitChangeCounts({})).toEqual({
-                insertions: 1,
-                deletions: 1
-            });
-        });
-
-        it('returns zero counts when git diff commands fail', () => {
-            mockExecFileSync.mockImplementation(() => { throw new Error('git failed'); });
-
-            expect(getGitChangeCounts({})).toEqual({
-                insertions: 0,
-                deletions: 0
-            });
-        });
-    });
-
     describe('getGitStatus', () => {
         it('returns all false when no git output', () => {
             mockExecFileSync.mockReturnValueOnce('');
@@ -880,88 +804,6 @@ describe('git utils', () => {
                 unstaged: false,
                 untracked: false,
                 conflicts: false
-            });
-        });
-    });
-
-    describe('getGitFileStatusCounts', () => {
-        it('counts staged, unstaged, and untracked files from porcelain status', () => {
-            mockExecFileSync.mockReturnValueOnce('M  staged-a.ts\0A  staged-b.ts\0 M unstaged-a.ts\0?? new-a.ts\0?? new-b.ts\0');
-
-            expect(getGitFileStatusCounts({})).toEqual({
-                staged: 2,
-                unstaged: 1,
-                untracked: 2
-            });
-        });
-
-        it('counts files with both staged and unstaged changes in both totals', () => {
-            mockExecFileSync.mockReturnValueOnce('MM file.ts');
-
-            expect(getGitFileStatusCounts({})).toEqual({
-                staged: 1,
-                unstaged: 1,
-                untracked: 0
-            });
-        });
-
-        it('returns zero counts when there are no matching files', () => {
-            mockExecFileSync.mockReturnValueOnce('');
-
-            expect(getGitFileStatusCounts({})).toEqual({
-                staged: 0,
-                unstaged: 0,
-                untracked: 0
-            });
-        });
-
-        it('ignores rename source paths in porcelain -z output', () => {
-            mockExecFileSync.mockReturnValueOnce('R  new-name.ts\0old-name.ts\0?? new-file.ts\0');
-
-            expect(getGitFileStatusCounts({})).toEqual({
-                staged: 1,
-                unstaged: 0,
-                untracked: 1
-            });
-        });
-
-        it('ignores copy source paths in porcelain -z output', () => {
-            mockExecFileSync.mockReturnValueOnce('C  copy.ts\0original.ts\0 M changed.ts');
-
-            expect(getGitFileStatusCounts({})).toEqual({
-                staged: 1,
-                unstaged: 1,
-                untracked: 0
-            });
-        });
-
-        it('ignores unstaged rename source paths in porcelain -z output', () => {
-            mockExecFileSync.mockReturnValueOnce(' R new-name.ts\0A-old-name.ts\0?? new-file.ts\0');
-
-            expect(getGitFileStatusCounts({})).toEqual({
-                staged: 0,
-                unstaged: 1,
-                untracked: 1
-            });
-        });
-
-        it('ignores unstaged copy source paths in porcelain -z output', () => {
-            mockExecFileSync.mockReturnValueOnce(' C copy.ts\0M-original.ts\0 M changed.ts');
-
-            expect(getGitFileStatusCounts({})).toEqual({
-                staged: 0,
-                unstaged: 2,
-                untracked: 0
-            });
-        });
-
-        it('returns zero counts when git commands fail', () => {
-            mockExecFileSync.mockImplementation(() => { throw new Error('git failed'); });
-
-            expect(getGitFileStatusCounts({})).toEqual({
-                staged: 0,
-                unstaged: 0,
-                untracked: 0
             });
         });
     });

@@ -19,6 +19,11 @@ import {
     renderStatusLine,
     type PreRenderedWidget
 } from '../renderer';
+import * as widgetsModule from '../widgets';
+
+import { installWidgetFixtures } from './widget-fixtures';
+
+installWidgetFixtures(widgetsModule);
 
 const A_FG = 'hex:AABBCC';
 const A_BG = 'hex:112233';

@@ -132,80 +132,15 @@ export interface HideFlagRule {
 }
 
 const NO_GIT_HIDE_RULE: HideFlagRule = { legacy: { hideNoGit: ['no-git'] }, stateOrder: ['no-git'] };
-// stateOrder is the filter for the merged list, so it has to name every state the
-// widget declares. The git counters also offer `zero`, which a hand-written hide
-// list can already carry in.
-const NO_GIT_ZERO_HIDE_RULE: HideFlagRule = { legacy: { hideNoGit: ['no-git'] }, stateOrder: ['no-git', 'zero'] };
-// Git CI Status also offers `no-data`, which hides its '-' placeholder. hideNoGit
-// never covered that placeholder, so the flag stays mapped to 'no-git' alone and
-// only a hand-written list can enable it.
-const NO_GIT_NO_DATA_HIDE_RULE: HideFlagRule = { legacy: { hideNoGit: ['no-git'] }, stateOrder: ['no-git', 'no-data'] };
-const NO_JJ_HIDE_RULE: HideFlagRule = { legacy: { hideNoJj: ['no-jj'] }, stateOrder: ['no-jj'] };
 const NO_REMOTE_HIDE_RULE: HideFlagRule = { legacy: { hideNoRemote: ['no-remote'] }, stateOrder: ['no-remote'] };
-const NO_UPSTREAM_HIDE_RULE: HideFlagRule = { legacy: { hideNoRemote: ['no-upstream'] }, stateOrder: ['no-upstream'] };
-const GIT_REVIEW_HIDE_RULE: HideFlagRule = {
-    legacy: {
-        hideNoGit: ['no-git', 'no-data'],
-        hideStatus: ['status'],
-        hideTitle: ['title']
-    },
-    stateOrder: ['no-git', 'no-data', 'status', 'title']
-};
-// The Extra Usage widgets also offer `no-data`, which hides their usage-error
-// placeholder. hideIfDisabled never covered that placeholder, so it stays mapped
-// to 'disabled' alone and only a hand-written list can enable it.
-const EXTRA_USAGE_HIDE_RULE: HideFlagRule = { legacy: { hideIfDisabled: ['disabled'] }, stateOrder: ['disabled', 'no-data'] };
 const CACHE_HIDE_RULE: HideFlagRule = { legacy: { hideWhenEmpty: ['empty'] }, stateOrder: ['empty'] };
 
 export const V4_HIDE_FLAG_RULES: Record<string, HideFlagRule> = {
-    'git-branch': NO_GIT_HIDE_RULE,
-    'git-changes': NO_GIT_ZERO_HIDE_RULE,
-    'git-insertions': NO_GIT_ZERO_HIDE_RULE,
-    'git-deletions': NO_GIT_ZERO_HIDE_RULE,
-    'git-staged-files': NO_GIT_ZERO_HIDE_RULE,
-    'git-unstaged-files': NO_GIT_ZERO_HIDE_RULE,
-    'git-untracked-files': NO_GIT_ZERO_HIDE_RULE,
-    'git-clean-status': NO_GIT_HIDE_RULE,
-    'git-root-dir': NO_GIT_HIDE_RULE,
-    'git-worktree': NO_GIT_HIDE_RULE,
     'git-status': NO_GIT_HIDE_RULE,
-    'git-staged': NO_GIT_HIDE_RULE,
-    'git-unstaged': NO_GIT_HIDE_RULE,
-    'git-untracked': NO_GIT_HIDE_RULE,
-    'git-conflicts': NO_GIT_ZERO_HIDE_RULE,
-    'git-sha': NO_GIT_HIDE_RULE,
-    'git-ci-status': NO_GIT_NO_DATA_HIDE_RULE,
-    'git-ahead-behind': {
-        legacy: { hideNoGit: ['no-git', 'no-upstream'] },
-        stateOrder: ['no-git', 'no-upstream', 'zero'],
-        defaultEnabled: ['zero']
-    },
-    'git-review': GIT_REVIEW_HIDE_RULE,
-    'git-pr': GIT_REVIEW_HIDE_RULE,
-    'git-origin-owner': NO_REMOTE_HIDE_RULE,
-    'git-origin-repo': NO_REMOTE_HIDE_RULE,
     'git-origin-owner-repo': NO_REMOTE_HIDE_RULE,
-    'git-upstream-owner': NO_UPSTREAM_HIDE_RULE,
-    'git-upstream-repo': NO_UPSTREAM_HIDE_RULE,
-    'git-upstream-owner-repo': NO_UPSTREAM_HIDE_RULE,
-    'git-is-fork': { legacy: { hideWhenNotFork: ['not-fork'] }, stateOrder: ['not-fork'] },
-    'jj-bookmarks': NO_JJ_HIDE_RULE,
-    'jj-workspace': NO_JJ_HIDE_RULE,
-    'jj-root-dir': NO_JJ_HIDE_RULE,
-    'jj-changes': NO_JJ_HIDE_RULE,
-    'jj-insertions': NO_JJ_HIDE_RULE,
-    'jj-deletions': NO_JJ_HIDE_RULE,
-    'jj-description': NO_JJ_HIDE_RULE,
-    'jj-revision': NO_JJ_HIDE_RULE,
     'compaction-counter': { legacy: { hideZero: ['zero'] }, stateOrder: ['zero'] },
     'skills': { legacy: { hideWhenEmpty: ['empty'] }, stateOrder: ['empty'] },
-    'cache-read': CACHE_HIDE_RULE,
-    'cache-write': CACHE_HIDE_RULE,
-    'cache-hit-rate': CACHE_HIDE_RULE,
-    'cache-timer': CACHE_HIDE_RULE,
-    'extra-usage-utilization': EXTRA_USAGE_HIDE_RULE,
-    'extra-usage-remaining': EXTRA_USAGE_HIDE_RULE,
-    'extra-usage-used': EXTRA_USAGE_HIDE_RULE
+    'cache-hit-rate': CACHE_HIDE_RULE
 };
 
 const V4_LEGACY_HIDE_KEYS = [

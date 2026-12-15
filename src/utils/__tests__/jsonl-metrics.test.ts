@@ -20,11 +20,6 @@ import type { SpeedMetricsCollection } from '../jsonl-metrics';
 
 // The render path makes one combined scan; these narrow the result to the one
 // metric each case is about, so the assertions stay readable.
-async function getSessionDuration(transcriptPath: string): Promise<string | null> {
-    const analysis = await getTranscriptAnalysis(transcriptPath, { includeSessionDuration: true });
-    return analysis.sessionDuration;
-}
-
 async function getTokenMetrics(transcriptPath: string): Promise<TokenMetrics> {
     const analysis = await getTranscriptAnalysis(transcriptPath);
     return analysis.tokenMetrics;
@@ -177,39 +172,6 @@ describe('jsonl transcript metrics', () => {
         expect(metrics.outputTokens).toBe(0);
         expect(metrics.contextLength).toBe(5100);
         expect(metrics.contextLength).toBe(live.contextLengthTokens);
-    });
-
-    it('formats session duration as <1m for sub-minute transcripts', async () => {
-        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ccstatusline-jsonl-metrics-'));
-        tempRoots.push(root);
-        const transcriptPath = path.join(root, 'short.jsonl');
-        fs.writeFileSync(transcriptPath, [
-            JSON.stringify({ timestamp: '2026-01-01T10:00:00.000Z' }),
-            JSON.stringify({ timestamp: '2026-01-01T10:00:30.000Z' })
-        ].join('\n'));
-
-        const duration = await getSessionDuration(transcriptPath);
-
-        expect(duration).toBe('<1m');
-    });
-
-    it('formats multi-hour session durations', async () => {
-        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ccstatusline-jsonl-metrics-'));
-        tempRoots.push(root);
-        const transcriptPath = path.join(root, 'long.jsonl');
-        fs.writeFileSync(transcriptPath, [
-            JSON.stringify({ timestamp: '2026-01-01T10:00:00.000Z' }),
-            JSON.stringify({ timestamp: '2026-01-01T12:05:00.000Z' })
-        ].join('\n'));
-
-        const duration = await getSessionDuration(transcriptPath);
-
-        expect(duration).toBe('2hr 5m');
-    });
-
-    it('returns null for missing transcript files', async () => {
-        const duration = await getSessionDuration('/tmp/ccstatusline-jsonl-metrics-missing.jsonl');
-        expect(duration).toBeNull();
     });
 
     it('does not cache a scan that failed to read the transcript', async () => {
@@ -1164,12 +1126,10 @@ describe('jsonl transcript metrics', () => {
         ].join('\n'));
 
         const analysis = await getTranscriptAnalysis(transcriptPath, {
-            includeSessionDuration: true,
             includeSpeedMetrics: true,
             speedWindowSeconds: [300],
             includeCompactionStats: true,
-            includeThinkingEffort: true,
-            includeSessionName: true
+            includeThinkingEffort: true
         });
 
         expect(analysis).toMatchObject({
@@ -1182,7 +1142,6 @@ describe('jsonl transcript metrics', () => {
                 totalTokens: 10,
                 contextLength: 5
             },
-            sessionDuration: '4m',
             speedMetricsCollection: {
                 sessionAverage: {
                     generationDurationMs: 60000,
@@ -1206,8 +1165,7 @@ describe('jsonl transcript metrics', () => {
                 byTrigger: { auto: 0, manual: 1, unknown: 0 },
                 tokensReclaimed: 5
             },
-            thinkingEffort: { value: 'high', known: true },
-            sessionName: 'Combined Session'
+            thinkingEffort: { value: 'high', known: true }
         });
     });
 

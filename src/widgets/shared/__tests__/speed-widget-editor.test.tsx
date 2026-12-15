@@ -9,8 +9,8 @@ import {
 } from 'vitest';
 
 import { waitFor } from '../../../tui/__tests__/helpers/wait-for-ink';
+import { renderWidgetEditor } from '../../../tui/widget-editors';
 import type { WidgetItem } from '../../../types/Widget';
-import { OutputSpeedWidget } from '../../OutputSpeed';
 
 class MockTtyStream extends PassThrough {
     isTTY = true;
@@ -56,7 +56,7 @@ function renderEditor(widget: WidgetItem, onComplete = vi.fn(), onCancel = vi.fn
     const stdout = createMockStdout();
     const stderr = createMockStdout();
     const instance = render(
-        new OutputSpeedWidget().renderEditor({
+        renderWidgetEditor('output-speed', {
             widget,
             onComplete,
             onCancel,

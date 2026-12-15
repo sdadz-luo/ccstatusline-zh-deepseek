@@ -30,6 +30,11 @@ import {
     renderStatusLine,
     renderStatusLineWithInfo
 } from '../renderer';
+import * as widgetsModule from '../widgets';
+
+import { installWidgetFixtures } from './widget-fixtures';
+
+installWidgetFixtures(widgetsModule);
 
 const TRUECOLOR_CODE = /\x1b\[38;2;\d+;\d+;\d+m/g;
 const ANSI256_CODE = /\x1b\[38;5;\d+m/g;

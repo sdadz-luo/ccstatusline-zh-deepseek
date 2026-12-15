@@ -22,6 +22,11 @@ import {
     renderStatusLine
 } from '../renderer';
 import { advanceGlobalSeparatorIndex } from '../separator-index';
+import * as widgetsModule from '../widgets';
+
+import { installWidgetFixtures } from './widget-fixtures';
+
+installWidgetFixtures(widgetsModule);
 
 function createSettings(overrides: Partial<Settings> = {}): Settings {
     return {

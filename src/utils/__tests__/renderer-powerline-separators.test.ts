@@ -15,6 +15,11 @@ import {
     renderStatusLine,
     type PreRenderedWidget
 } from '../renderer';
+import * as widgetsModule from '../widgets';
+
+import { installWidgetFixtures } from './widget-fixtures';
+
+installWidgetFixtures(widgetsModule);
 
 // Hex colors produce raw truecolor codes, so expected strings do not depend
 // on chalk's ambient color-support detection.

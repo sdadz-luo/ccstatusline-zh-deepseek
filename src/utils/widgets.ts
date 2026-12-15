@@ -22,22 +22,98 @@ const widgetRegistry = new Map<WidgetItemType, Widget>(
 );
 const layoutWidgetTypes = new Set<WidgetItemType>(LAYOUT_WIDGET_MANIFEST.map(entry => entry.type));
 
-export const LEGACY_WIDGET_TYPE_ALIASES: Record<string, WidgetItemType> = { 'git-pr': 'git-review' };
-
-// 已下线组件：输入速度与 TTFT 依赖 transcript 不具备的首 token 时刻，保留只会产出
-// — 或虚高的读数。旧配置里的条目在加载时剔除，避免 TUI 显示无法编辑的死项。
-export const REMOVED_WIDGET_TYPES: ReadonlySet<WidgetItemType> = new Set(['input-speed', 'ttft']);
-
-export function resolveLegacyWidgetType(type: WidgetItemType): WidgetItemType {
-    return LEGACY_WIDGET_TYPE_ALIASES[type] ?? type;
-}
-
-export function upgradeLegacyWidgetTypes(lines: WidgetItem[][]): WidgetItem[][] {
-    return lines.map(line => line.map((item) => {
-        const resolved = resolveLegacyWidgetType(item.type);
-        return resolved === item.type ? item : { ...item, type: resolved };
-    }));
-}
+// 已下线组件：本 fork 只保留当前配置使用的组件；旧配置里的残留条目在加载时剔除，
+// 避免 TUI 显示无法编辑的死项。
+export const REMOVED_WIDGET_TYPES: ReadonlySet<WidgetItemType> = new Set([
+    'output-style',
+    'git-branch',
+    'git-changes',
+    'git-insertions',
+    'git-deletions',
+    'git-staged-files',
+    'git-unstaged-files',
+    'git-untracked-files',
+    'git-clean-status',
+    'git-root-dir',
+    'git-review',
+    'git-pr',
+    'git-ci-status',
+    'git-worktree',
+    'git-staged',
+    'git-unstaged',
+    'git-untracked',
+    'git-ahead-behind',
+    'git-conflicts',
+    'git-sha',
+    'git-origin-owner',
+    'git-origin-repo',
+    'git-upstream-owner',
+    'git-upstream-repo',
+    'git-upstream-owner-repo',
+    'git-is-fork',
+    'jj-bookmarks',
+    'jj-workspace',
+    'jj-root-dir',
+    'jj-changes',
+    'jj-insertions',
+    'jj-deletions',
+    'jj-description',
+    'jj-revision',
+    'current-working-dir',
+    'cache-read',
+    'cache-write',
+    'total-speed',
+    'context-length',
+    'context-window',
+    'context-percentage',
+    'context-percentage-usable',
+    'session-clock',
+    'session-cost-rate',
+    'block-timer',
+    'terminal-width',
+    'version',
+    'custom-text',
+    'custom-symbol',
+    'custom-command',
+    'link',
+    'claude-session-id',
+    'claude-account-email',
+    'claude-status',
+    'sandbox-status',
+    'session-name',
+    'free-memory',
+    'block-forecast',
+    'block-limit-timer',
+    'weekly-limit-timer',
+    'extra-usage-utilization',
+    'extra-usage-remaining',
+    'extra-usage-used',
+    'extra-usage-limit',
+    'extra-usage-daily-budget',
+    'extra-usage-today',
+    'weekly-sonnet-usage',
+    'weekly-opus-usage',
+    'fable-weekly-usage',
+    'fable-weekly-limit-timer',
+    'spend-limit-usage',
+    'spend-limit-amount',
+    'weekly-reset-timer',
+    'vim-mode',
+    'voice-status',
+    'fast-mode',
+    'remote-control-status',
+    'worktree-mode',
+    'worktree-name',
+    'worktree-branch',
+    'worktree-original-branch',
+    'cache-timer',
+    'cache-misses',
+    'last-cache-miss',
+    'cache-miss-tokens',
+    'cache-if-cold',
+    'input-speed',
+    'ttft'
+]);
 
 export function dropRemovedWidgetTypes(lines: WidgetItem[][]): WidgetItem[][] {
     return lines.map((line) => {
@@ -67,7 +143,7 @@ export function dropRemovedWidgetTypes(lines: WidgetItem[][]): WidgetItem[][] {
 }
 
 export function getWidget(type: WidgetItemType): Widget | null {
-    return widgetRegistry.get(resolveLegacyWidgetType(type)) ?? null;
+    return widgetRegistry.get(type) ?? null;
 }
 
 /**
@@ -177,7 +253,6 @@ export function filterWidgetCatalog(catalog: WidgetCatalogEntry[], category: str
 }
 
 export function isKnownWidgetType(type: string): boolean {
-    const resolved = resolveLegacyWidgetType(type);
-    return widgetRegistry.has(resolved)
-        || layoutWidgetTypes.has(resolved);
+    return widgetRegistry.has(type)
+        || layoutWidgetTypes.has(type);
 }

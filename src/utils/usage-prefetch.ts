@@ -1,7 +1,4 @@
-import type {
-    RateLimitPeriod,
-    StatusJSON
-} from '../types/StatusJSON';
+import type { StatusJSON } from '../types/StatusJSON';
 import type { WidgetItem } from '../types/Widget';
 import { isHidden } from '../widgets/shared/hideable';
 import {
@@ -9,49 +6,24 @@ import {
     SESSION_UNDER_LIMIT_HIDEABLE_STATE
 } from '../widgets/shared/usage-display';
 
-import { observeExtraUsageSpend } from './daily-spend';
-import { getLastResponseAtMs } from './session-usage-history';
+import {
+    iterateJsonlLinesReverseSync,
+    parseJsonlLine
+} from './jsonl-lines';
 import type { UsageData } from './usage';
 import {
     fetchUsageData,
-    getUsageAccountKey,
     getUsageFetchedAtMs,
-    isStaleUsageFallback,
-    lookUpUsageAccount
+    isStaleUsageFallback
 } from './usage';
 import type { UsageDataField } from './usage-types';
-import {
-    WEEKLY_MODEL_USAGE_BUCKETS,
-    setUsageField
-} from './usage-types';
-
-// Non-model usage widgets/fields. The per-model ones (weekly-sonnet-usage,
-// weekly-opus-usage, ...) are derived below from WEEKLY_MODEL_USAGE_BUCKETS so
-// that adding a model bucket can't desync one of these tables from the others.
-const BASE_USAGE_WIDGET_TYPES = [
-    'session-usage',
-    'block-forecast',
-    'block-limit-timer',
-    'weekly-usage',
-    'monthly-usage',
-    'weekly-limit-timer',
-    'fable-weekly-limit-timer',
-    'block-timer',
-    'reset-timer',
-    'weekly-reset-timer',
-    'extra-usage-utilization',
-    'extra-usage-remaining',
-    'extra-usage-used',
-    'extra-usage-limit',
-    'extra-usage-daily-budget',
-    'extra-usage-today',
-    'spend-limit-usage',
-    'spend-limit-amount'
-];
+import { setUsageField } from './usage-types';
 
 const USAGE_WIDGET_TYPES = new Set<string>([
-    ...BASE_USAGE_WIDGET_TYPES,
-    ...WEEKLY_MODEL_USAGE_BUCKETS.map(bucket => bucket.widgetType)
+    'session-usage',
+    'weekly-usage',
+    'monthly-usage',
+    'reset-timer'
 ]);
 
 const USAGE_DATA_FIELDS: UsageDataField[] = [
@@ -60,16 +32,7 @@ const USAGE_DATA_FIELDS: UsageDataField[] = [
     'weeklyUsage',
     'weeklyResetAt',
     'monthlyUsage',
-    'monthlyResetAt',
-    ...WEEKLY_MODEL_USAGE_BUCKETS.flatMap(bucket => [bucket.usageField, bucket.resetField]),
-    'spendLimitUsage',
-    'spendLimitUsedUsd',
-    'spendLimitLimitUsd',
-    'extraUsageEnabled',
-    'extraUsageLimit',
-    'extraUsageUsed',
-    'extraUsageUtilization',
-    'extraUsageCurrency'
+    'monthlyResetAt'
 ];
 
 interface UsageFieldRequirement {
@@ -82,95 +45,25 @@ interface UsageFieldRequirement {
 
 const EMPTY_USAGE_REQUIREMENTS: UsageFieldRequirement[] = [];
 
-// The spend limit widgets have no entry here on purpose: rate_limits.spend_limit
-// only exists in the statusline payload, so a missing value must not trigger an
-// OAuth usage fetch.
 const USAGE_WIDGET_REQUIREMENTS: Record<string, UsageFieldRequirement[]> = {
     'session-usage': [{ field: 'sessionUsage' }],
-    // The forecast widgets render nothing without data, so a failed fetch made only
-    // for them isn't an error for the rest of the line.
-    'block-forecast': [{ field: 'sessionUsage', suppressFetchError: true }, { field: 'sessionResetAt', suppressFetchError: true }],
-    'block-limit-timer': [{ field: 'sessionUsage', suppressFetchError: true }, { field: 'sessionResetAt', suppressFetchError: true }],
-    'weekly-limit-timer': [{ field: 'weeklyUsage', suppressFetchError: true }, { field: 'weeklyResetAt', suppressFetchError: true }],
-    // Fable's window resets with the all-models one when the API sends no reset of its own
-    'fable-weekly-limit-timer': [{ field: 'fableUsage', suppressFetchError: true }, { field: 'fableResetAt', alternatives: ['weeklyResetAt'], suppressFetchError: true }],
     'weekly-usage': [{ field: 'weeklyUsage' }],
     'monthly-usage': [{ field: 'monthlyUsage' }],
-    ...Object.fromEntries(WEEKLY_MODEL_USAGE_BUCKETS.map(bucket => [bucket.widgetType, [{ field: bucket.usageField }]])),
-    'block-timer': [{ field: 'sessionResetAt', suppressFetchError: true }],
-    'reset-timer': [{ field: 'sessionResetAt', suppressFetchError: true }],
-    'weekly-reset-timer': [{ field: 'weeklyResetAt', suppressFetchError: true }],
-    'extra-usage-utilization': [
-        { field: 'extraUsageEnabled' },
-        { field: 'extraUsageUtilization' }
-    ],
-    'extra-usage-remaining': [
-        { field: 'extraUsageEnabled' },
-        { field: 'extraUsageLimit' },
-        { field: 'extraUsageUsed' }
-    ],
-    'extra-usage-used': [
-        { field: 'extraUsageEnabled' },
-        { field: 'extraUsageUsed' }
-    ],
-    'extra-usage-limit': [
-        { field: 'extraUsageEnabled' },
-        { field: 'extraUsageLimit' }
-    ],
-    'extra-usage-daily-budget': [
-        { field: 'extraUsageEnabled' },
-        { field: 'extraUsageLimit' },
-        { field: 'extraUsageUsed' }
-    ],
-    'extra-usage-today': [
-        { field: 'extraUsageEnabled' },
-        { field: 'extraUsageUsed' }
-    ]
+    'reset-timer': [{ field: 'sessionResetAt', suppressFetchError: true }]
 };
-
-const SPEND_TODAY_WIDGET_TYPES = new Set<string>(['extra-usage-today']);
-
-function needsSpendToday(lines: WidgetItem[][]): boolean {
-    return lines.some(line => line.some(item => SPEND_TODAY_WIDGET_TYPES.has(item.type)));
-}
-
-// Today's spend needs the month-to-date total, the login it belongs to (the
-// daily state file keeps each login's start-of-day total separately), and when
-// the usage API returned it: a cached total fetched before midnight is not
-// today's. The login's token fingerprint changes each time Claude Code
-// refreshes its tokens, so the record is kept under the account the profile
-// lookup names, and under the fingerprint only until that lookup answers.
-async function withSpendToday(data: UsageData, lines: WidgetItem[][]): Promise<UsageData> {
-    if (!needsSpendToday(lines) || data.extraUsageUsed === undefined) {
-        return data;
-    }
-
-    const accountKey = getUsageAccountKey();
-    const fetchedAtMs = getUsageFetchedAtMs();
-    if (accountKey === null || fetchedAtMs === undefined) {
-        return data;
-    }
-
-    const account = await lookUpUsageAccount();
-    const spentToday = account
-        ? observeExtraUsageSpend(account.key, data.extraUsageUsed, fetchedAtMs, undefined, account.fingerprints)
-        : observeExtraUsageSpend(accountKey, data.extraUsageUsed, fetchedAtMs);
-    return spentToday === undefined ? data : { ...data, extraUsageUsedToday: spentToday };
-}
 
 const USAGE_CURSOR_REQUIREMENTS: Record<string, UsageFieldRequirement> = {
     'session-usage': { field: 'sessionResetAt' },
     'weekly-usage': { field: 'weeklyResetAt' },
-    'monthly-usage': { field: 'monthlyResetAt' },
-    ...Object.fromEntries(WEEKLY_MODEL_USAGE_BUCKETS.map(bucket => [bucket.widgetType, { field: bucket.resetField, alternatives: ['weeklyResetAt'] }]))
+    'monthly-usage': { field: 'monthlyResetAt' }
 };
 
-// Block Reset Timer's under-limit and Block Usage's at-limit hide states read
-// the 5-hour block's percent from the usage API, kept as apiSessionUsage. The
-// payload's percent comes from this session's last response, so in a session
-// left idle while others use up the limit it never reaches 100%. Like the
-// timer's own reset requirement, a failed fetch made only for it isn't an
-// error, and the payload's percent stands in.
+// Block Reset Timer's under-limit hide state and Session Usage's at-limit hide
+// state read the 5-hour block's percent from the usage API, kept as
+// apiSessionUsage. The payload's percent comes from this session's last
+// response, so in a session left idle while others use up the limit it never
+// reaches 100%. Like the timer's own reset requirement, a failed fetch made
+// only for it isn't an error, and the payload's percent stands in.
 const SESSION_LIMIT_HIDE_REQUIREMENT: UsageFieldRequirement = { field: 'sessionUsage', fromApi: true, suppressFetchError: true };
 
 function readsSessionLimit(item: WidgetItem): boolean {
@@ -191,11 +84,45 @@ const SAME_WINDOW_MS = 60 * 1000;
 
 const PAYLOAD_USAGE_WINDOWS: { usageField: UsageDataField; resetField: UsageDataField }[] = [
     { usageField: 'sessionUsage', resetField: 'sessionResetAt' },
-    { usageField: 'weeklyUsage', resetField: 'weeklyResetAt' },
-    ...WEEKLY_MODEL_USAGE_BUCKETS
-        .filter(bucket => bucket.apiBucketKey)
-        .map(bucket => ({ usageField: bucket.usageField, resetField: bucket.resetField }))
+    { usageField: 'weeklyUsage', resetField: 'weeklyResetAt' }
 ];
+
+// The model Claude Code names on the assistant messages it writes itself
+const SYNTHETIC_MODEL = '<synthetic>';
+
+interface TranscriptEntry {
+    type?: unknown;
+    timestamp?: unknown;
+    isApiErrorMessage?: unknown;
+    message?: { model?: unknown } | null;
+}
+
+// When the transcript's last API response was written. Prompts, tool results
+// and local commands are written too, with no new percent behind them, and so
+// are the assistant messages Claude Code makes up itself (an API error's, say).
+function getLastResponseAtMs(transcriptPath: string | undefined): number | undefined {
+    if (transcriptPath === undefined) {
+        return undefined;
+    }
+
+    try {
+        for (const line of iterateJsonlLinesReverseSync(transcriptPath)) {
+            const entry = parseJsonlLine(line) as TranscriptEntry | null;
+            if (entry?.type !== 'assistant' || entry.isApiErrorMessage === true || entry.message?.model === SYNTHETIC_MODEL) {
+                continue;
+            }
+
+            const timestampMs = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : Number.NaN;
+            if (Number.isFinite(timestampMs)) {
+                return timestampMs;
+            }
+        }
+    } catch {
+        return undefined;
+    }
+
+    return undefined;
+}
 
 // The windows a widget on the line reads whose percent the payload supplies
 function getPayloadUsageFields(rateLimitsData: UsageData | null, requirements: UsageFieldRequirement[]): UsageDataField[] {
@@ -353,46 +280,17 @@ function epochSecondsToIsoString(epochSeconds: number | null | undefined): strin
     return new Date(epochSeconds * 1000).toISOString();
 }
 
-// A null legacy per-model bucket is ambiguous: migrated accounts can report it
-// alongside an authoritative weekly_scoped API limit. Keep it unset here so
-// prefetching checks the API before parseUsageApiResponse applies its legacy
-// null-bucket fallback.
-function getRateLimitBucketUsage(bucket: RateLimitPeriod | null | undefined): number | undefined {
-    return bucket?.used_percentage ?? undefined;
-}
-
 export function extractUsageDataFromRateLimits(rateLimits: StatusJSON['rate_limits']): UsageData | null {
     if (!rateLimits) {
         return null;
     }
 
-    // rate_limits is keyed by fixed, schema-declared bucket names (five_hour,
-    // seven_day, seven_day_sonnet, ...); WEEKLY_MODEL_USAGE_BUCKETS.apiBucketKey
-    // values are those same names, kept in sync via the schema-parity test in
-    // usage-fetch.test.ts, so this lookup is safe despite the untyped index.
-    const rateLimitBuckets = rateLimits as unknown as Record<string, RateLimitPeriod | null | undefined>;
-
     const usageData: UsageData = {
         sessionUsage: rateLimits.five_hour?.used_percentage ?? undefined,
         sessionResetAt: epochSecondsToIsoString(rateLimits.five_hour?.resets_at),
         weeklyUsage: rateLimits.seven_day?.used_percentage ?? undefined,
-        weeklyResetAt: epochSecondsToIsoString(rateLimits.seven_day?.resets_at),
-        spendLimitUsage: rateLimits.spend_limit?.used_percentage ?? undefined,
-        spendLimitUsedUsd: rateLimits.spend_limit?.used_usd ?? undefined,
-        spendLimitLimitUsd: rateLimits.spend_limit?.limit_usd ?? undefined
-        // Note: rate_limits does not include extra_usage data (extraUsageEnabled, etc.).
-        // Those fields are only available via the API fetch path.
+        weeklyResetAt: epochSecondsToIsoString(rateLimits.seven_day?.resets_at)
     };
-
-    for (const bucket of WEEKLY_MODEL_USAGE_BUCKETS) {
-        if (!bucket.apiBucketKey) {
-            continue;
-        }
-
-        const rateLimitBucket = rateLimitBuckets[bucket.apiBucketKey];
-        setUsageField(usageData, bucket.usageField, getRateLimitBucketUsage(rateLimitBucket));
-        setUsageField(usageData, bucket.resetField, epochSecondsToIsoString(rateLimitBucket?.resets_at));
-    }
 
     return hasAnyUsageDataField(usageData) ? usageData : null;
 }
@@ -435,5 +333,5 @@ export async function prefetchUsageDataIfNeeded(lines: WidgetItem[][], data?: St
     if (requirements.includes(SESSION_LIMIT_HIDE_REQUIREMENT) && apiData.sessionUsage !== undefined && isFromCurrentBlock(apiData) && !isStaleUsageFallback(apiData)) {
         usageData.apiSessionUsage = apiData.sessionUsage;
     }
-    return withSpendToday(usageData, lines);
+    return usageData;
 }

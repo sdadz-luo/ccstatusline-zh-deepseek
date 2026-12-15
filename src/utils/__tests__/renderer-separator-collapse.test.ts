@@ -15,6 +15,11 @@ import {
     preRenderAllWidgets,
     renderStatusLine
 } from '../renderer';
+import * as widgetsModule from '../widgets';
+
+import { installWidgetFixtures } from './widget-fixtures';
+
+installWidgetFixtures(widgetsModule);
 
 interface PreRenderedWidget {
     content: string;

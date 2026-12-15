@@ -10,11 +10,9 @@ import {
 } from 'vitest';
 
 import { waitFor } from '../../../tui/__tests__/helpers/wait-for-ink';
+import { UsageTimezoneEditor } from '../../../tui/editors/timezone-editor';
 import type { WidgetItem } from '../../../types/Widget';
-import {
-    TIMEZONE_EDITOR_ACTION,
-    UsageTimezoneEditor
-} from '../timezone-editor';
+import { TIMEZONE_EDITOR_ACTION } from '../usage-display';
 
 class MockTtyStream extends PassThrough {
     isTTY = true;

@@ -11,7 +11,6 @@ import type {
 } from '../../types';
 import { DEFAULT_SETTINGS } from '../../types/Settings';
 import { OutputSpeedWidget } from '../OutputSpeed';
-import { TotalSpeedWidget } from '../TotalSpeed';
 
 function createSpeedMetrics(overrides: Partial<SpeedMetrics> = {}): SpeedMetrics {
     return {
@@ -104,9 +103,7 @@ describe('OutputSpeedWidget', () => {
 
 describe('speed widget hideable states', () => {
     it('should declare the no-data hideable state for all speed widgets', () => {
-        for (const widget of [new OutputSpeedWidget(), new TotalSpeedWidget()]) {
-            expect(widget.getHideableStates().map(state => state.key)).toEqual(['no-data']);
-        }
+        expect(new OutputSpeedWidget().getHideableStates().map(state => state.key)).toEqual(['no-data']);
     });
 
     it('should render the em dash placeholder unless no-data hiding is enabled', () => {
@@ -128,38 +125,5 @@ describe('speed widget hideable states', () => {
             metadata: { hide: 'no-data' },
             numberFormat
         }), noDataContext, DEFAULT_SETTINGS)).toBeNull();
-    });
-});
-
-describe('TotalSpeedWidget', () => {
-    const widget = new TotalSpeedWidget();
-
-    it('should report Token 速度 category', () => {
-        expect(widget.getCategory()).toBe('Token 速度');
-    });
-
-    it('should clamp invalid editor metadata to supported range', () => {
-        const item = createItem('total-speed', { metadata: { windowSeconds: '3601' } });
-        expect(widget.getEditorDisplay(item).modifierText).toBe('(3600秒窗口)');
-    });
-
-    it('should render preview values', () => {
-        const context: RenderContext = { isPreview: true };
-        expect(widget.render(createItem('total-speed'), context, DEFAULT_SETTINGS)).toBe('合计: 127.7 t/s');
-        expect(widget.render(createItem('total-speed', { rawValue: true }), context, DEFAULT_SETTINGS)).toBe('127.7 t/s');
-    });
-
-    it('should compute total speed from selected window metrics', () => {
-        const context: RenderContext = { windowedSpeedMetrics: { 30: createSpeedMetrics({ totalTokens: 300, generationDurationMs: 2000 }) } };
-        const item = createItem('total-speed', { metadata: { windowSeconds: '30' } });
-
-        expect(widget.render(item, context, DEFAULT_SETTINGS)).toBe('合计: 150.0 t/s');
-    });
-
-    it('should return null when windowed metrics are missing for enabled window', () => {
-        const context: RenderContext = {};
-        const item = createItem('total-speed', { metadata: { windowSeconds: '15' } });
-
-        expect(widget.render(item, context, DEFAULT_SETTINGS)).toBeNull();
     });
 });

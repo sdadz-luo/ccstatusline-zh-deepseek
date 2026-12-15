@@ -14,11 +14,8 @@ import type {
 import { resolveNumberFormat } from '../../utils/number-format';
 import {
     getUsageErrorMessage,
-    resolveFableUsageWindow,
     resolveMonthlyUsageWindow,
     resolveUsageWindowWithFallback,
-    resolveWeeklyOpusUsageWindow,
-    resolveWeeklySonnetUsageWindow,
     resolveWeeklyUsageWindow
 } from '../../utils/usage';
 import type { UsageWindowMetrics } from '../../utils/usage-types';
@@ -38,9 +35,9 @@ import {
     toggleUsageInverted
 } from './usage-display';
 
-export type UsagePercentWidgetKind = 'session' | 'weekly' | 'monthly' | 'weekly-sonnet' | 'weekly-opus' | 'fable-weekly' | 'spend-limit';
+export type UsagePercentWidgetKind = 'session' | 'weekly' | 'monthly';
 
-type UsagePercentField = 'sessionUsage' | 'weeklyUsage' | 'monthlyUsage' | 'weeklySonnetUsage' | 'weeklyOpusUsage' | 'fableUsage' | 'spendLimitUsage';
+type UsagePercentField = 'sessionUsage' | 'weeklyUsage' | 'monthlyUsage';
 
 interface UsageCursorOptions { cursorPercent: number }
 
@@ -50,19 +47,17 @@ interface UsagePercentWidgetKindConfig {
     description: string;
     previewPercent: number;
     usageField: UsagePercentField;
-    // The value comes from the statusline payload, so usage API errors say nothing about it.
-    ignoreApiError?: boolean;
 }
 
 const USAGE_PERCENT_WIDGET_CONFIG: Record<UsagePercentWidgetKind, UsagePercentWidgetKindConfig> = {
-    'session': {
+    session: {
         label: '时段: ',
         displayName: '时段用量',
         description: '显示当前 5 小时时段的 API 用量百分比',
         previewPercent: 20,
         usageField: 'sessionUsage'
     },
-    'weekly': {
+    weekly: {
         label: '周用量: ',
         displayName: '周用量',
         description: '显示每周 API 用量百分比',
@@ -72,46 +67,15 @@ const USAGE_PERCENT_WIDGET_CONFIG: Record<UsagePercentWidgetKind, UsagePercentWi
     // Only the opencode go source reports a monthly window (Claude's usage API
     // stops at the five-hour/seven-day windows), so this kind renders nothing
     // without it.
-    'monthly': {
+    monthly: {
         label: '月用量: ',
         displayName: '月用量',
         description: '显示每月 API 用量百分比（opencode go）',
         previewPercent: 8,
         usageField: 'monthlyUsage'
-    },
-    'weekly-sonnet': {
-        label: '周 Sonnet: ',
-        displayName: '周 Sonnet 用量',
-        description: '显示每周 Sonnet API 用量百分比',
-        previewPercent: 8,
-        usageField: 'weeklySonnetUsage'
-    },
-    'weekly-opus': {
-        label: '周 Opus: ',
-        displayName: '周 Opus 用量',
-        description: '显示每周 Opus API 用量百分比',
-        previewPercent: 4,
-        usageField: 'weeklyOpusUsage'
-    },
-    'fable-weekly': {
-        label: '周 Fable: ',
-        displayName: '周 Fable 用量',
-        description: '显示每周 Fable API 用量百分比',
-        previewPercent: 4,
-        usageField: 'fableUsage'
-    },
-    'spend-limit': {
-        label: '消费限额: ',
-        displayName: '消费限额用量',
-        description: '显示 Claude 应用网关消费限额的已用百分比',
-        previewPercent: 40,
-        usageField: 'spendLimitUsage',
-        ignoreApiError: true
     }
 };
 
-// The session window also consults block metrics, so the resolvers take different
-// arguments and are picked per call rather than stored alongside the config.
 function resolveUsageWindow(kind: UsagePercentWidgetKind, data: RenderUsageData, context: RenderContext): UsageWindowMetrics | null {
     if (kind === 'session') {
         return resolveUsageWindowWithFallback(data, context.blockMetrics);
@@ -119,25 +83,7 @@ function resolveUsageWindow(kind: UsagePercentWidgetKind, data: RenderUsageData,
     if (kind === 'weekly') {
         return resolveWeeklyUsageWindow(data);
     }
-    if (kind === 'monthly') {
-        return resolveMonthlyUsageWindow(data);
-    }
-    if (kind === 'weekly-sonnet') {
-        return resolveWeeklySonnetUsageWindow(data);
-    }
-    if (kind === 'weekly-opus') {
-        return resolveWeeklyOpusUsageWindow(data);
-    }
-    if (!hasUsageWindow(kind)) {
-        return null;
-    }
-    return resolveFableUsageWindow(data);
-}
-
-// The spend limit payload does not say how long the limit's period is, so there
-// is no window to place a time cursor in.
-function hasUsageWindow(kind: UsagePercentWidgetKind): boolean {
-    return kind !== 'spend-limit';
+    return resolveMonthlyUsageWindow(data);
 }
 
 function renderUsageDisplay(
@@ -205,7 +151,7 @@ export function renderUsagePercentWidgetValue(
     const data: RenderUsageData = context.usageData ?? {};
     const usagePercent = data[config.usageField];
     if (usagePercent === undefined) {
-        if (data.error && !config.ignoreApiError) {
+        if (data.error) {
             return isHidden(item, USAGE_NO_DATA_HIDEABLE_STATE.key)
                 ? null
                 : getUsageErrorMessage(data.error);
@@ -231,8 +177,7 @@ export function renderUsagePercentWidgetValue(
     });
 }
 
-// Session, Weekly, Weekly Sonnet, Weekly Opus and Fable Weekly Usage differ only
-// in their kind
+// Session, Weekly and Monthly Usage differ only in their kind
 export class UsagePercentWidget implements Widget {
     private readonly kind: UsagePercentWidgetKind;
 
@@ -250,9 +195,8 @@ export class UsagePercentWidget implements Widget {
         return getUsagePercentWidgetEditorDisplay(this.kind, item);
     }
 
-    // The state hides the usage API's error, which a widget that ignores API errors never shows
     getHideableStates(): HideableState[] {
-        return USAGE_PERCENT_WIDGET_CONFIG[this.kind].ignoreApiError ? [] : [USAGE_NO_DATA_HIDEABLE_STATE];
+        return [USAGE_NO_DATA_HIDEABLE_STATE];
     }
 
     handleEditorAction(action: string, item: WidgetItem): WidgetItem | null {
@@ -264,7 +208,7 @@ export class UsagePercentWidget implements Widget {
     }
 
     getCustomKeybinds(item?: WidgetItem): CustomKeybind[] {
-        return getUsagePercentCustomKeybinds(item, hasUsageWindow(this.kind));
+        return getUsagePercentCustomKeybinds(item, true);
     }
 
     supportsRawValue(): boolean { return true; }

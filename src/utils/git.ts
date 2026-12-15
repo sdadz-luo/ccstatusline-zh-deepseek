@@ -20,17 +20,6 @@ import {
 
 const execFileAsync = promisify(execFile);
 
-export interface GitChangeCounts {
-    insertions: number;
-    deletions: number;
-}
-
-export interface GitFileStatusCounts {
-    staged: number;
-    unstaged: number;
-    untracked: number;
-}
-
 interface GitRepoMetadata {
     cachePath: string;
     headMtimeMs: number | null;
@@ -656,28 +645,6 @@ export function isInsideGitWorkTree(context: RenderContext): boolean {
     return runGit('rev-parse --is-inside-work-tree', context) === 'true';
 }
 
-function parseDiffShortStat(stat: string): GitChangeCounts {
-    const insertMatch = /(\d+)\s+insertions?/.exec(stat);
-    const deleteMatch = /(\d+)\s+deletions?/.exec(stat);
-
-    return {
-        insertions: insertMatch?.[1] ? Number.parseInt(insertMatch[1], 10) : 0,
-        deletions: deleteMatch?.[1] ? Number.parseInt(deleteMatch[1], 10) : 0
-    };
-}
-
-export function getGitChangeCounts(context: RenderContext): GitChangeCounts {
-    const unstagedStat = runGit('diff --shortstat', context) ?? '';
-    const stagedStat = runGit('diff --cached --shortstat', context) ?? '';
-    const unstagedCounts = parseDiffShortStat(unstagedStat);
-    const stagedCounts = parseDiffShortStat(stagedStat);
-
-    return {
-        insertions: unstagedCounts.insertions + stagedCounts.insertions,
-        deletions: unstagedCounts.deletions + stagedCounts.deletions
-    };
-}
-
 function hasRenameOrCopyStatus(line: string): boolean {
     return line.startsWith('R') || line.startsWith('C') || line[1] === 'R' || line[1] === 'C';
 }
@@ -725,81 +692,4 @@ export function getGitStatus(context: RenderContext): GitStatus {
     }
 
     return { staged, unstaged, untracked, conflicts };
-}
-
-export function getGitFileStatusCounts(context: RenderContext): GitFileStatusCounts {
-    const output = runGit('status --porcelain -z', context);
-
-    if (!output) {
-        return { staged: 0, unstaged: 0, untracked: 0 };
-    }
-
-    let staged = 0;
-    let unstaged = 0;
-    let untracked = 0;
-
-    const entries = output.split('\0');
-
-    for (let index = 0; index < entries.length; index += 1) {
-        const line = entries[index];
-        if (typeof line !== 'string' || line.length < 2)
-            continue;
-
-        if (line.startsWith('??')) {
-            untracked += 1;
-        } else {
-            if (/^[MADRCTU]/.test(line))
-                staged += 1;
-            if (/^.[MADRCTU]/.test(line))
-                unstaged += 1;
-        }
-
-        if (hasRenameOrCopyStatus(line)) {
-            index += 1;
-        }
-    }
-
-    return { staged, unstaged, untracked };
-}
-
-export interface GitAheadBehind {
-    ahead: number;
-    behind: number;
-}
-
-export function getGitAheadBehind(context: RenderContext): GitAheadBehind | null {
-    const output = runGit('rev-list --left-right --count HEAD...@{upstream}', context);
-    if (!output)
-        return null;
-
-    const parts = output.split(/\s+/);
-    if (parts.length !== 2 || !parts[0] || !parts[1])
-        return null;
-
-    const ahead = Number.parseInt(parts[0], 10);
-    const behind = Number.parseInt(parts[1], 10);
-
-    if (Number.isNaN(ahead) || Number.isNaN(behind))
-        return null;
-
-    return { ahead, behind };
-}
-
-export function getGitConflictCount(context: RenderContext): number {
-    // Latin-1 maps each byte to a distinct code point, preserving arbitrary Git
-    // pathnames through string comparisons and the JSON cache. It is not display text.
-    const output = runGitArgsEncoded(['ls-files', '--unmerged', '-z'], context, undefined, 'latin1');
-    if (!output)
-        return 0;
-
-    // Preserve exact paths while deduplicating the index stages for each file.
-    const files = new Set(output.split('\0').map((entry) => {
-        const separator = entry.indexOf('\t');
-        return separator === -1 ? '' : entry.slice(separator + 1);
-    }).filter(path => path.length > 0));
-    return files.size;
-}
-
-export function getGitShortSha(context: RenderContext): string | null {
-    return runGit('rev-parse --short HEAD', context);
 }

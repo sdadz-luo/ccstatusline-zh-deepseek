@@ -6,7 +6,6 @@ export {
 } from './jsonl-cache';
 export { getBlockMetrics } from './jsonl-blocks';
 export {
-    getSessionDuration,
     getSpeedMetrics,
     getSpeedMetricsCollection,
     getSubagentTokenMetrics,

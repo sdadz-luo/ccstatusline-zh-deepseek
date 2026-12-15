@@ -584,7 +584,7 @@ describe('App live label preview', () => {
             ...DEFAULT_SETTINGS,
             powerline: { ...DEFAULT_SETTINGS.powerline, enabled: powerline },
             lines: [
-                [{ id: 'anchor', type: 'custom-text', customText: 'Untouched line' }],
+                [{ id: 'anchor', type: 'model' }],
                 [{ id: 'model', type: 'model', metadata: { label: '7d' } }]
             ]
         };
@@ -603,7 +603,7 @@ describe('App live label preview', () => {
             await pressKey(rendered, ' ', '7d Claude');
             await pressKey(rendered, '\x7f', '7dClaude');
             await pressKey(rendered, 'XYZ', '7dXYZClaude');
-            expect(rendered.getFrame()).toContain('Untouched line');
+            expect(rendered.getFrame()).toContain('模型: Claude');
             expect(JSON.parse(fs.readFileSync(sandbox.settingsPath, 'utf-8'))).toEqual(initial);
 
             await pressKey(rendered, KEYS.escape, '编辑行 2');
@@ -859,7 +859,7 @@ describe('App with a migration it could not back up', () => {
     it('shows the migrated settings and saves only once the original can be backed up', async () => {
         const original = JSON.stringify({
             version: 3,
-            lines: [[{ id: 'mine', type: 'custom-text', customText: 'My own line' }]]
+            lines: [[{ id: 'mine', type: 'model' }]]
         });
         fs.writeFileSync(sandbox.settingsPath, original);
         const backupPath = `${sandbox.settingsPath}.v3.bak`;
@@ -870,7 +870,7 @@ describe('App with a migration it could not back up', () => {
         try {
             await waitFor(() => {
                 expect(rendered.getFrame()).toContain('迁移前无法备份');
-                expect(rendered.getFrame()).toContain('My own line');
+                expect(rendered.getFrame()).toContain('模型: Claude');
             });
 
             await pressKey(rendered, KEYS.ctrlS, '✗ 无法保存配置');
@@ -881,7 +881,7 @@ describe('App with a migration it could not back up', () => {
             expect(fs.readFileSync(backupPath, 'utf-8')).toBe(original);
             expect(JSON.parse(fs.readFileSync(sandbox.settingsPath, 'utf-8'))).toMatchObject({
                 version: CURRENT_VERSION,
-                lines: [[{ id: 'mine', type: 'custom-text', customText: 'My own line' }]]
+                lines: [[{ id: 'mine', type: 'model' }]]
             });
             expect(rendered.getFrame()).not.toContain('无法备份');
         } finally {
@@ -1010,7 +1010,7 @@ describe('App preview colors in a terminal that reports fewer colors', () => {
     ])('redraws the preview in the color level picked in Terminal Options ($case)', async ({ customColors }) => {
         writeSettingsAt256Colors([
             { id: 'model', type: 'model' },
-            ...(customColors ? [{ id: 'orange', type: 'custom-text', customText: '橙色', color: 'ansi256:208' }] : [])
+            ...(customColors ? [{ id: 'orange', type: 'tokens-input', color: 'ansi256:208' }] : [])
         ]);
         const rendered = renderApp();
 

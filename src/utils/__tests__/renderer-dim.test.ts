@@ -23,6 +23,11 @@ import {
     preRenderAllWidgets,
     renderStatusLine
 } from '../renderer';
+import * as widgetsModule from '../widgets';
+
+import { installWidgetFixtures } from './widget-fixtures';
+
+installWidgetFixtures(widgetsModule);
 
 const DIM = '\x1b[2m';
 const BOLD = '\x1b[1m';

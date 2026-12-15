@@ -9,6 +9,8 @@ import {
     vi
 } from 'vitest';
 
+import { UsageLocaleEditor } from '../../../tui/editors/locale-editor';
+import { UsageTimezoneEditor } from '../../../tui/editors/timezone-editor';
 import type {
     WidgetEditorProps,
     WidgetItem
@@ -23,12 +25,8 @@ import {
 } from '../../../utils/timezones';
 import {
     LOCALE_EDITOR_ACTION,
-    UsageLocaleEditor
-} from '../locale-editor';
-import {
-    TIMEZONE_EDITOR_ACTION,
-    UsageTimezoneEditor
-} from '../timezone-editor';
+    TIMEZONE_EDITOR_ACTION
+} from '../usage-display';
 
 class MockTtyStream extends PassThrough {
     isTTY = true;

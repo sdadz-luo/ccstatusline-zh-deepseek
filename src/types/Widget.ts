@@ -55,7 +55,6 @@ export interface Widget {
     render(item: WidgetItem, context: RenderContext, settings: Settings): string | null;
     getCustomKeybinds?(item?: WidgetItem): CustomKeybind[];
     getHideableStates?(): HideableState[];
-    renderEditor?(props: WidgetEditorProps): React.ReactElement | null;
     supportsRawValue(): boolean;
     supportsColors(item: WidgetItem): boolean;
     // Whether the widget renders a number whose precision can be overridden.
@@ -73,7 +72,7 @@ export interface Widget {
      * When true for the given item, the widget's rendered output already
      * contains its own ANSI foreground codes and the renderer must not apply
      * theme/item foreground colors on top of it. Global foreground overrides
-     * still take precedence (see custom-command's preserve-colors mode).
+     * still take precedence on widgets that preserve colors.
      */
     preservesRenderedColors?(item: WidgetItem): boolean;
     /**

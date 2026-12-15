@@ -1,9 +1,6 @@
 import type { RenderContext } from '../types/RenderContext';
 
-import {
-    runGit,
-    runGitArgs
-} from './git';
+import { runGitArgs } from './git';
 
 export interface RemoteInfo {
     name: string;
@@ -114,43 +111,6 @@ export function getRemoteInfo(remoteName: string, context: RenderContext): Remot
     };
 }
 
-const REMOTE_REF_PREFIX = 'refs/remotes/';
-
-function getTrackingRemoteName(context: RenderContext): string | null {
-    // The full ref, since --abbrev-ref turns it into "remotes/<remote>/<name>"
-    // when a branch or tag is named "<remote>/<name>"
-    const fullRef = runGit('rev-parse --symbolic-full-name @{upstream}', context);
-    if (!fullRef?.startsWith(REMOTE_REF_PREFIX)) {
-        return null;
-    }
-    const upstreamRef = fullRef.slice(REMOTE_REF_PREFIX.length);
-
-    const remotes = listRemotes(context)
-        .slice()
-        .sort((left, right) => right.length - left.length);
-
-    return remotes.find(remote => upstreamRef === remote || upstreamRef.startsWith(`${remote}/`)) ?? null;
-}
-
-/**
- * Get upstream info for widgets.
- * Prefer a literal "upstream" remote when it exists, otherwise fall back to the
- * current branch's tracking remote.
- */
-export function getUpstreamRemoteInfo(context: RenderContext): RemoteInfo | null {
-    const namedUpstream = getRemoteInfo('upstream', context);
-    if (namedUpstream) {
-        return namedUpstream;
-    }
-
-    const trackingRemoteName = getTrackingRemoteName(context);
-    if (!trackingRemoteName) {
-        return null;
-    }
-
-    return getRemoteInfo(trackingRemoteName, context);
-}
-
 /**
  * Get fork status: a fork iff origin and its peer remote both exist and differ
  * in owner/repo. The peer is the literal "upstream" remote, else the literal
@@ -176,28 +136,10 @@ export function getForkStatus(context: RenderContext): ForkStatus {
     };
 }
 
-/**
- * List all remote names.
- */
-export function listRemotes(context: RenderContext): string[] {
-    const output = runGit('remote', context);
-    if (!output) {
-        return [];
-    }
-
-    return output.split('\n').filter(Boolean);
-}
-
 // A forge cloned over plain HTTP (a LAN Gitea on :3000, say) serves its web
 // pages the same way, on the host:port parseRemoteUrl kept; https there would
 // fail the TLS handshake. Every other transport links to https.
 export function buildRepoWebUrl(remote: RemoteInfo): string {
     const scheme = remote.url.trim().toLowerCase().startsWith('http://') ? 'http' : 'https';
     return `${scheme}://${remote.host}/${remote.owner}/${remote.repo}`;
-}
-
-// GitLab redirects /tree/<branch> to its canonical /-/tree/<branch>, so one
-// suffix works for both GitHub and GitLab.
-export function buildBranchWebUrl(remote: RemoteInfo, encodedBranch: string): string {
-    return `${buildRepoWebUrl(remote)}/tree/${encodedBranch}`;
 }

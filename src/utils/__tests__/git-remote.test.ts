@@ -14,8 +14,6 @@ import {
     buildRepoWebUrl,
     getForkStatus,
     getRemoteInfo,
-    getUpstreamRemoteInfo,
-    listRemotes,
     parseRemoteUrl
 } from '../git-remote';
 
@@ -271,70 +269,6 @@ describe('git-远程 utils', () => {
         });
     });
 
-    describe('getUpstreamRemoteInfo', () => {
-        it('prefers a literal upstream 远程 when present', () => {
-            mockExecFileSync.mockReturnValueOnce('https://github.com/upstream-owner/repo.git\n');
-
-            expect(getUpstreamRemoteInfo({})).toEqual({
-                name: 'upstream',
-                url: 'https://github.com/upstream-owner/repo.git',
-                host: 'github.com',
-                owner: 'upstream-owner',
-                repo: 'repo'
-            });
-        });
-
-        it('falls back to the tracking 远程 when upstream is not a 远程 name', () => {
-            mockExecFileSync.mockImplementationOnce(() => { throw new Error('No such remote'); });
-            mockExecFileSync.mockReturnValueOnce('refs/remotes/hangie/feature/new-git-and-worktree-widgets\n');
-            mockExecFileSync.mockReturnValueOnce('origin\nhangie\n');
-            mockExecFileSync.mockReturnValueOnce('https://github.com/hangie/ccstatusline.git\n');
-
-            expect(getUpstreamRemoteInfo({})).toEqual({
-                name: 'hangie',
-                url: 'https://github.com/hangie/ccstatusline.git',
-                host: 'github.com',
-                owner: 'hangie',
-                repo: 'ccstatusline'
-            });
-        });
-
-        it('matches the longest 远程 prefix when 远程 names contain slashes', () => {
-            mockExecFileSync.mockImplementationOnce(() => { throw new Error('No such remote'); });
-            mockExecFileSync.mockReturnValueOnce('refs/remotes/team/upstream/feature/worktree\n');
-            mockExecFileSync.mockReturnValueOnce('origin\nteam\nteam/upstream\n');
-            mockExecFileSync.mockReturnValueOnce('https://github.com/team/upstream-repo.git\n');
-
-            expect(getUpstreamRemoteInfo({})).toEqual({
-                name: 'team/upstream',
-                url: 'https://github.com/team/upstream-repo.git',
-                host: 'github.com',
-                owner: 'team',
-                repo: 'upstream-repo'
-            });
-        });
-
-        // The full ref: --abbrev-ref says `remotes/origin/feature` when a
-        // branch or tag is named `origin/feature`, and that matches no remote
-        it('reads the tracking branch as a full ref', () => {
-            mockExecFileSync.mockImplementationOnce(() => { throw new Error('No such remote'); });
-            mockExecFileSync.mockReturnValueOnce('refs/remotes/origin/feature\n');
-            mockExecFileSync.mockReturnValueOnce('origin\n');
-            mockExecFileSync.mockReturnValueOnce('https://github.com/me/proj.git\n');
-
-            expect(getUpstreamRemoteInfo({})?.name).toBe('origin');
-            expect(mockExecFileSync.mock.calls[1]?.[1]).toEqual([...GIT_HARDENING_ARGS, 'rev-parse', '--symbolic-full-name', '@{upstream}']);
-        });
-
-        it('returns null when the tracking 远程 cannot be resolved', () => {
-            mockExecFileSync.mockImplementationOnce(() => { throw new Error('No such remote'); });
-            mockExecFileSync.mockReturnValueOnce('refs/remotes/hangie/feature/new-git-and-worktree-widgets\n');
-            mockExecFileSync.mockReturnValueOnce('origin\n');
-
-            expect(getUpstreamRemoteInfo({})).toBeNull();
-        });
-    });
-
     describe('getForkStatus', () => {
         it('detects fork when origin and upstream differ', () => {
             mockExecFileSync.mockReturnValueOnce('https://github.com/hangie/ccstatusline.git\n');
@@ -406,26 +340,6 @@ describe('git-远程 utils', () => {
             expect(result.isFork).toBe(false);
             expect(result.origin).toBeNull();
             expect(result.upstream).toBeNull();
-        });
-    });
-
-    describe('listRemotes', () => {
-        it('returns list of 远程 names', () => {
-            mockExecFileSync.mockReturnValue('origin\nupstream\n');
-
-            expect(listRemotes({})).toEqual(['origin', 'upstream']);
-        });
-
-        it('returns empty array when 无远程s', () => {
-            mockExecFileSync.mockImplementation(() => { throw new Error('Not a git repo'); });
-
-            expect(listRemotes({})).toEqual([]);
-        });
-
-        it('filters empty lines', () => {
-            mockExecFileSync.mockReturnValue('origin\n\nupstream\n\n');
-
-            expect(listRemotes({})).toEqual(['origin', 'upstream']);
         });
     });
 

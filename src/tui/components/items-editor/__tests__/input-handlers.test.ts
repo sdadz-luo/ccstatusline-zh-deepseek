@@ -672,36 +672,6 @@ describe('items-editor input handlers', () => {
         expect(updated?.[0]?.metadata?.hour12).toBe('true');
     });
 
-    it('uses the CWD link key to persist the first link mode in settings metadata', () => {
-        const widgets: WidgetItem[] = [
-            { id: '1', type: 'current-working-dir', metadata: { abbreviateHome: 'true' } }
-        ];
-        const onUpdate = vi.fn();
-
-        handleNormalInputMode({
-            input: 'l',
-            key: {},
-            widgets,
-            selectedIndex: 0,
-            separatorChars: ['|', '-'],
-            onBack: vi.fn(),
-            onUpdate,
-            setSelectedIndex: vi.fn(),
-            setMoveMode: vi.fn(),
-            setShowClearConfirm: vi.fn(),
-            openWidgetPicker: vi.fn(),
-            getCustomKeybindsForWidget: (widgetImpl, widget) => widgetImpl.getCustomKeybinds ? widgetImpl.getCustomKeybinds(widget) : [],
-            setCustomEditorWidget: vi.fn()
-        });
-
-        const updated = onUpdate.mock.calls[0]?.[0] as WidgetItem[] | undefined;
-        expect(updated?.[0]).toEqual({
-            id: '1',
-            type: 'current-working-dir',
-            metadata: { abbreviateHome: 'true', linkTo: 'file' }
-        });
-    });
-
     it('opens custom editor for reset timer timezone action', () => {
         const widgets: WidgetItem[] = [
             { id: '1', type: 'reset-timer', metadata: { absolute: 'true' } }
@@ -818,7 +788,7 @@ describe('items-editor input handlers', () => {
 
     it('opens the shared hide-states editor for the injected hide keybind', () => {
         const widgets: WidgetItem[] = [
-            { id: '1', type: 'git-branch' }
+            { id: '1', type: 'git-status' }
         ];
         const onUpdate = vi.fn();
         const setCustomEditorWidget = vi.fn();
@@ -847,7 +817,7 @@ describe('items-editor input handlers', () => {
             | { action?: string; widget?: WidgetItem }
             | undefined;
         expect(customEditorState?.action).toBe(EDIT_HIDE_STATES_ACTION);
-        expect(customEditorState?.widget?.type).toBe('git-branch');
+        expect(customEditorState?.widget?.type).toBe('git-status');
     });
 
     it('opens custom editor for skills list limit action', () => {
@@ -1196,8 +1166,8 @@ describe('items-editor input handlers', () => {
             return { onUpdate, openWidgetPicker, setShowClearConfirm };
         }
 
-        const commandWidget: WidgetItem = { id: '2', type: 'custom-command', commandPath: 'date' };
-        const widgets: WidgetItem[] = [{ id: '1', type: 'model' }, commandWidget];
+        const effortWidget: WidgetItem = { id: '2', type: 'thinking-effort' };
+        const widgets: WidgetItem[] = [{ id: '1', type: 'model' }, effortWidget];
 
         it.each([
             ['ctrl', { ctrl: true }],
@@ -1212,15 +1182,16 @@ describe('items-editor input handlers', () => {
         });
 
         it('still runs the shortcut for the bare letter', () => {
-            expect(pressInNormalMode('d', {}, widgets).onUpdate).toHaveBeenCalledWith([{ id: '2', type: 'custom-command', commandPath: 'date' }]);
+            expect(pressInNormalMode('b', {}, [effortWidget]).onUpdate)
+                .toHaveBeenCalledWith([{ id: '2', type: 'thinking-effort', metadata: { brackets: '()' } }]);
         });
 
         it('ignores widget keybinds while alt is held, not just ctrl', () => {
-            const commandFirst = [commandWidget];
+            const effortOnly = [effortWidget];
 
-            expect(pressInNormalMode('p', { meta: true }, commandFirst).onUpdate).not.toHaveBeenCalled();
-            expect(pressInNormalMode('p', {}, commandFirst).onUpdate)
-                .toHaveBeenCalledWith([{ id: '2', type: 'custom-command', commandPath: 'date', preserveColors: true }]);
+            expect(pressInNormalMode('b', { meta: true }, effortOnly).onUpdate).not.toHaveBeenCalled();
+            expect(pressInNormalMode('b', {}, effortOnly).onUpdate)
+                .toHaveBeenCalledWith([{ id: '2', type: 'thinking-effort', metadata: { brackets: '()' } }]);
         });
     });
 });

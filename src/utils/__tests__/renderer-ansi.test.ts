@@ -21,6 +21,11 @@ import {
     preRenderAllWidgets,
     renderStatusLine
 } from '../renderer';
+import * as widgetsModule from '../widgets';
+
+import { installWidgetFixtures } from './widget-fixtures';
+
+installWidgetFixtures(widgetsModule);
 
 const OSC8_OPEN = '\x1b]8;;https://example.com/docs\x1b\\';
 const OSC8_CLOSE = '\x1b]8;;\x1b\\';

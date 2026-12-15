@@ -106,13 +106,13 @@ describe('ColorMenu', () => {
             { id: '1', type: 'cache-hit-rate' },
             {
                 id: '2',
-                type: 'cache-read',
+                type: 'tokens-input',
                 color: 'hex:ABB2BF',
                 backgroundColor: 'bgBrightBlack',
                 bold: true,
                 dim: 'parens'
             },
-            { id: '3', type: 'cache-write' },
+            { id: '3', type: 'tokens-output' },
             { id: '4', type: 'tokens-cached' }
         ];
 
@@ -148,7 +148,7 @@ describe('ColorMenu', () => {
             });
             stdin.write('\x1B[B');
             await waitFor(() => {
-                expect(stripAnsi(latestFrame())).toContain('▶  2: 缓存读取');
+                expect(stripAnsi(latestFrame())).toContain('▶  2: 输入 Token');
             });
 
             const currentStyleLine = latestFrame()
@@ -168,7 +168,7 @@ describe('ColorMenu', () => {
     it('ignores digit keys instead of selecting the Back entry', async () => {
         const menu = renderColorMenu([
             { id: '1', type: 'model' },
-            { id: '2', type: 'version' }
+            { id: '2', type: 'tokens-output' }
         ]);
 
         try {
@@ -182,7 +182,7 @@ describe('ColorMenu', () => {
             await letReactCatchUp();
             menu.stdin.write('\x1B[B');
             await waitFor(() => {
-                expect(menu.latestFrame()).toContain('▶  2: 版本');
+                expect(menu.latestFrame()).toContain('▶  2: 输出 Token');
             });
             expect(menu.onBack).not.toHaveBeenCalled();
 
@@ -203,7 +203,7 @@ describe('ColorMenu', () => {
         const menu = renderColorMenu([
             { id: '1', type: 'model' },
             { id: '2', type: 'separator' },
-            { id: '3', type: 'version' }
+            { id: '3', type: 'tokens-output' }
         ]);
 
         try {

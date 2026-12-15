@@ -17,6 +17,11 @@ import {
     renderStatusLine,
     type PreRenderedWidget
 } from '../renderer';
+import * as widgetsModule from '../widgets';
+
+import { installWidgetFixtures } from './widget-fixtures';
+
+installWidgetFixtures(widgetsModule);
 
 function createSettings(overrides: Partial<Settings> = {}): Settings {
     return {

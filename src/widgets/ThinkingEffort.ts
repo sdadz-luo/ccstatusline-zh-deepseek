@@ -1,5 +1,3 @@
-import React from 'react';
-
 import { getColorLevelString } from '../types/ColorLevel';
 import type { RenderContext } from '../types/RenderContext';
 import type { Settings } from '../types/Settings';
@@ -7,7 +5,6 @@ import type {
     CustomKeybind,
     Widget,
     WidgetEditorDisplay,
-    WidgetEditorProps,
     WidgetItem
 } from '../types/Widget';
 import { loadClaudeSettingsSync } from '../utils/claude-settings';
@@ -21,9 +18,6 @@ import {
 import { makeModifierText } from './shared/editor-display';
 import {
     EDIT_LEVEL_COLORS_ACTION,
-    EffortColorsEditor
-} from './shared/effort-colors-editor';
-import {
     THINKING_EFFORT_DEFAULT_COLOR,
     THINKING_EFFORT_LABEL,
     cycleBracketStyle,
@@ -120,10 +114,6 @@ export class ThinkingEffortWidget implements Widget {
 
     handleEditorAction(action: string, item: WidgetItem): WidgetItem | null {
         return action === CYCLE_BRACKETS_ACTION ? cycleBracketStyle(item) : null;
-    }
-
-    renderEditor(props: WidgetEditorProps): React.ReactElement {
-        return React.createElement(EffortColorsEditor, props);
     }
 
     // Level colors paint only the level, so the renderer colors the label and

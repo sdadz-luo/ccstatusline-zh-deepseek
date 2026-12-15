@@ -41,6 +41,10 @@ import {
     getLabelKeybind,
     getLabelModifierText
 } from '../../widgets/shared/raw-or-labeled';
+import {
+    hasWidgetEditor,
+    renderWidgetEditor
+} from '../widget-editors';
 
 import { ConfirmDialog } from './ConfirmDialog';
 import { HideStatesEditor } from './HideStatesEditor';
@@ -481,8 +485,8 @@ export const ItemsEditor: React.FC<ItemsEditorProps> = ({
     }
 
     // If custom editor is active, render it instead of the normal UI
-    if (customEditorWidget?.impl.renderEditor) {
-        return customEditorWidget.impl.renderEditor({
+    if (customEditorWidget && hasWidgetEditor(customEditorWidget.widget.type)) {
+        return renderWidgetEditor(customEditorWidget.widget.type, {
             widget: customEditorWidget.widget,
             onComplete: handleEditorComplete,
             onCancel: handleEditorCancel,

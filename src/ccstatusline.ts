@@ -9,7 +9,6 @@ import {
     getVisibleText,
     replaceSpacesForOutput
 } from './utils/ansi';
-import { prefetchClaudeStatusIfNeeded } from './utils/claude-service-status';
 import { updateColorMap } from './utils/colors';
 import { ZERO_COMPACTION_STATS } from './utils/compaction';
 import {
@@ -19,10 +18,6 @@ import {
     saveSettings
 } from './utils/config';
 import { prefetchGitCommands } from './utils/git';
-import {
-    GIT_REVIEW_REFRESH_FLAG,
-    refreshGitReviewCacheFromCli
-} from './utils/git-review-cache';
 import { handleHookInput } from './utils/hook-handler';
 import {
     getSubagentTokenMetrics,
@@ -37,8 +32,6 @@ import {
     renderStatusLine
 } from './utils/renderer';
 import { advanceGlobalSeparatorIndex } from './utils/separator-index';
-import { computeSessionForecastIfNeeded } from './utils/session-forecast-prefetch';
-import { getDefaultSessionUsageHistoryDeps } from './utils/session-usage-history';
 import { getSkillsMetrics } from './utils/skills';
 import {
     getWidgetSpeedWindowSeconds,
@@ -49,7 +42,6 @@ import {
     getTerminalWidth
 } from './utils/terminal';
 import { sanitizeTerminalText } from './utils/terminal-sanitize';
-import { fetchAccountEmail } from './utils/usage';
 import {
     USAGE_REFRESH_FLAG,
     fetchUsageData
@@ -60,11 +52,6 @@ import { ensureWindowsUtf8CodePage } from './utils/windows-code-page';
 // Captured before --config is parsed out of process.argv, so the dev reload
 // supervisor can relaunch with exactly the arguments it was started with
 const LAUNCH_ARGS = process.argv.slice(2);
-
-function hasSessionDurationInStatusJson(data: StatusJSON): boolean {
-    const durationMs = data.cost?.total_duration_ms;
-    return typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs >= 0;
-}
 
 const DISPATCHABLE_HOOK_EVENT_NAMES = new Set(['PreToolUse', 'UserPromptSubmit']);
 
@@ -115,7 +102,7 @@ async function readStdin(): Promise<string | null> {
     }
 }
 
-async function renderMultipleLines(data: StatusJSON, rawData: Record<string, unknown>) {
+async function renderMultipleLines(data: StatusJSON) {
     const settings = await loadSettings();
     const configError = getConfigLoadError();
 
@@ -128,18 +115,13 @@ async function renderMultipleLines(data: StatusJSON, rawData: Record<string, unk
     // Get all lines to render
     const lines = settings.lines;
 
-    // Check if session clock is needed
-    const hasSessionClock = lines.some(line => line.some(item => item.type === 'session-clock'));
     // Subagent tokens are only folded into the session cost widget; skip the
     // subagent transcript scan when it is not configured.
     const hasSessionCostWidget = lines.some(line => line.some(item => item.type === 'session-cost'));
 
-    const speedWidgetTypes = new Set(['output-speed', 'total-speed']);
-    const hasSpeedItems = lines.some(line => line.some(item => speedWidgetTypes.has(item.type)));
+    const hasSpeedItems = lines.some(line => line.some(item => item.type === 'output-speed'));
     const hasCompactionWidget = lines.some(line => line.some(item => item.type === 'compaction-counter'));
     const hasThinkingEffortWidget = lines.some(line => line.some(item => item.type === 'thinking-effort'));
-    const hasSessionNameWidget = lines.some(line => line.some(item => item.type === 'session-name'));
-    const hasAccountEmailWidget = lines.some(line => line.some(item => item.type === 'claude-account-email'));
     // Any git widget reads through the same command caches; warming them in
     // parallel keeps their process spawns off the serial render path.
     const hasGitWidgets = lines.some(line => line.some(item => item.type.startsWith('git-')));
@@ -148,7 +130,7 @@ async function renderMultipleLines(data: StatusJSON, rawData: Record<string, unk
     const requestedSpeedWindows = new Set<number>();
     for (const line of lines) {
         for (const item of line) {
-            if (speedWidgetTypes.has(item.type) && isWidgetSpeedWindowEnabled(item)) {
+            if (item.type === 'output-speed' && isWidgetSpeedWindowEnabled(item)) {
                 requestedSpeedWindows.add(getWidgetSpeedWindowSeconds(item));
             }
         }
@@ -156,29 +138,28 @@ async function renderMultipleLines(data: StatusJSON, rawData: Record<string, unk
 
     const transcriptAnalysisPromise = data.transcript_path
         ? getTranscriptAnalysis(data.transcript_path, {
-            includeSessionDuration: hasSessionClock && !hasSessionDurationInStatusJson(data),
             includeSpeedMetrics: hasSpeedItems,
             includeSubagents: true,
             speedWindowSeconds: Array.from(requestedSpeedWindows),
             includeCompactionStats: hasCompactionWidget,
-            includeThinkingEffort: needsTranscriptThinkingEffort,
-            includeSessionName: hasSessionNameWidget
+            includeThinkingEffort: needsTranscriptThinkingEffort
         })
         : Promise.resolve(null);
-    const [transcriptAnalysis, usageData, claudeStatusData, accountEmail, subagentTokenMetrics] = await Promise.all([
-        transcriptAnalysisPromise,
-        prefetchUsageDataIfNeeded(lines, data),
-        prefetchClaudeStatusIfNeeded(lines),
-        hasAccountEmailWidget ? fetchAccountEmail() : Promise.resolve(undefined),
+    const usagePromise = prefetchUsageDataIfNeeded(lines, data);
+    const gitPromise = hasGitWidgets
+        ? prefetchGitCommands({ data, gitCacheTtlSeconds: settings.gitCacheTtlSeconds })
+        : Promise.resolve();
+    // Wait for the transcript scan before collecting subagent tokens: the
+    // main scan records the referenced agent ids in the transcript cache, so
+    // the subagent pass reuses them instead of reading the main file again.
+    const transcriptAnalysis = await transcriptAnalysisPromise;
+    const [usageData, subagentTokenMetrics] = await Promise.all([
+        usagePromise,
         hasSessionCostWidget && data.transcript_path ? getSubagentTokenMetrics(data.transcript_path) : Promise.resolve(null),
-        hasGitWidgets
-            ? prefetchGitCommands({ data, gitCacheTtlSeconds: settings.gitCacheTtlSeconds })
-            : Promise.resolve()
+        gitPromise
     ]);
-    const sessionForecast = computeSessionForecastIfNeeded(lines, usageData, getDefaultSessionUsageHistoryDeps(data, usageData));
 
     const tokenMetrics = transcriptAnalysis?.tokenMetrics ?? null;
-    const sessionDuration = transcriptAnalysis?.sessionDuration ?? null;
     const speedMetrics = transcriptAnalysis?.speedMetricsCollection?.sessionAverage ?? null;
     const windowedSpeedMetrics = transcriptAnalysis?.speedMetricsCollection?.windowed ?? null;
 
@@ -194,19 +175,11 @@ async function renderMultipleLines(data: StatusJSON, rawData: Record<string, unk
     // Create render context
     const context: RenderContext = {
         data,
-        rawData,
         tokenMetrics,
         subagentTokenMetrics,
         speedMetrics,
         windowedSpeedMetrics,
         usageData,
-        sessionForecast,
-        claudeStatusData,
-        accountEmail,
-        sessionDuration,
-        transcriptSessionName: hasSessionNameWidget
-            ? (transcriptAnalysis?.sessionName ?? null)
-            : undefined,
         transcriptThinkingEffort: needsTranscriptThinkingEffort
             ? (transcriptAnalysis?.thinkingEffort ?? null)
             : undefined,
@@ -218,9 +191,7 @@ async function renderMultipleLines(data: StatusJSON, rawData: Record<string, unk
         }),
         isPreview: false,
         minimalist: settings.minimalistMode,
-        gitCacheTtlSeconds: settings.gitCacheTtlSeconds,
-        customCommandCacheTtlSeconds: settings.customCommandCacheTtlSeconds,
-        gitReviewNeedsChecks: lines.some(line => line.some(item => item.type === 'git-ci-status'))
+        gitCacheTtlSeconds: settings.gitCacheTtlSeconds
     };
 
     // Always pre-render all widgets once (for efficiency)
@@ -327,23 +298,6 @@ async function handleHook(): Promise<void> {
     handleHookInput(input);
 }
 
-function handleGitReviewRefresh(): boolean {
-    const flagIndex = process.argv.indexOf(GIT_REVIEW_REFRESH_FLAG);
-    if (flagIndex === -1) {
-        return false;
-    }
-
-    const cwd = process.argv[flagIndex + 1];
-    const mode = process.argv[flagIndex + 2];
-    const lockPath = process.argv[flagIndex + 3];
-    if (!cwd || (mode !== 'metadata' && mode !== 'checks') || !lockPath) {
-        return true;
-    }
-
-    refreshGitReviewCacheFromCli(cwd, { includeChecks: mode === 'checks' }, lockPath);
-    return true;
-}
-
 // Detached usage refresher: the render that spawned it already served the
 // expired cache, so this process only writes the refreshed cache and exits
 // without reading stdin or printing anything.
@@ -365,12 +319,8 @@ async function handleUsageRefresh(): Promise<boolean> {
 }
 
 async function main() {
-    // Detached cache refreshes re-enter this executable without reading stdin
+    // Detached usage refreshes re-enter this executable without reading stdin
     // or loading user settings. This mode intentionally emits no output.
-    if (handleGitReviewRefresh()) {
-        return;
-    }
-
     if (await handleUsageRefresh()) {
         return;
     }
@@ -425,7 +375,7 @@ async function main() {
                     process.exit(1);
                 }
 
-                await renderMultipleLines(result.data, rawData);
+                await renderMultipleLines(result.data);
             } catch (error) {
                 console.error('Error parsing JSON:', error);
                 process.exit(1);

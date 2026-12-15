@@ -81,12 +81,12 @@ The project has dual runtime compatibility - works with both Bun and Node.js:
 Additions over upstream powering the DeepSeek / opencode adaptations:
 - **deepseek-pricing.ts**: DeepSeek peak/off-peak rates plus Beijing-time window check (`isDeepSeekPeakHour`); rates overridable via `deepseek-pricing.json` next to settings.json without rebuilding
 - **jsonl-metrics.ts**: transcript token aggregation — dedupes rows by `message.id` (proxies split one call into multiple usage rows), buckets tokens into peak/off-peak by row timestamp, sums subagent transcripts, computes TTFT-aware speed metrics; also collects agent ids during the main scan so subagent totals skip a second full pass
-- **transcript-cache.ts / subagent-paths.ts**: on-disk transcript analysis cache keyed by the absolute transcript path (20-hex SHA-256) and validated by size/mtime, the referenced subagent files' size/mtime, and the option flags that produced it; subagent path resolution shared with jsonl-metrics
+- **transcript-cache.ts / subagent-paths.ts**: on-disk transcript analysis cache keyed by the absolute transcript path (20-hex SHA-256) and validated by size/mtime, the referenced subagent files' size/mtime, and the option flags that produced it; failed scans are never cached (last good analysis is served as fallback) and entries are stamped with the pre-scan snapshot so an append during the scan cannot be cached incorrectly; subagent path resolution shared with jsonl-metrics
 - **git.ts prefetch**: `prefetchGitCommands` warms the `rev-parse` / `status` / `remote get-url` caches in parallel before rendering, keeping Windows git spawns (~65ms each) off the serial path
 - **opencode-usage.ts**: opencode go usage endpoint (`/inference/go/v1/usage`) — credential resolution and rolling/weekly/monthly window mapping
-- **usage-fetch.ts / usage-prefetch.ts**: usage source dispatch (Claude OAuth vs opencode) with per-source cache isolation; an expired cache is served immediately and refreshed by a detached process re-entering with `--internal-refresh-usage` (stale-while-revalidate), disabled in tests via `CCSTATUSLINE_DISABLE_USAGE_BACKGROUND_REFRESH=1`
+- **usage-fetch.ts / usage-prefetch.ts**: usage source dispatch (Claude OAuth vs opencode) with per-source cache isolation; an expired cache is served immediately and refreshed by a detached process re-entering with `--internal-refresh-usage` (stale-while-revalidate), disabled in tests via `CCSTATUSLINE_DISABLE_USAGE_BACKGROUND_REFRESH=1`; cache files are replaced atomically (temp + rename)
 - **speed-metrics.ts / speed-window.ts**: output-speed statistics (session average and rolling windows)
-- Fork-added widgets: OutputSpeed, TotalSpeed, MonthlyUsage. InputSpeed and TTFT widgets are removed; stale entries are dropped from settings on load, collapsing the separators left facing each other into one
+- Trimmed widget set: only 18 widgets used by the local profile are kept (`model`, `thinking-effort`, tokens-input/output/cached/total, `cache-hit-rate`, `context-bar`, `session-cost`, `compaction-counter`, `git-origin-owner-repo`, `git-status`, `output-speed`, `skills`, `session-usage`, `weekly-usage`, `monthly-usage`, `reset-timer`) plus layout `separator`/`flex-separator`. The other 85 upstream widgets and their data paths/tests are removed; all removed type ids (including InputSpeed/TTFT and legacy `git-pr`) are listed in `REMOVED_WIDGET_TYPES` and dropped on load with adjacent separators merged. Fork-added widgets kept: OutputSpeed, MonthlyUsage.
 - SessionCost behaviour: time-of-use pricing (and the peak-hour red default color) activates only when the model id contains `deepseek` + `flash`; other models fall back to `cost.total_cost_usd` and stay green
 
 ### Widgets (src/widgets/)
@@ -101,7 +101,7 @@ All widgets must implement:
 - `render()`: Core rendering logic that produces the widget output
 - `supportsRawValue()`: Whether widget supports raw value mode
 - `supportsColors()`: Whether widget supports color customization
-- Optional: `renderEditor()`, `getCustomKeybinds()`, `handleEditorAction()`
+- Optional: `getCustomKeybinds()`, `handleEditorAction()`. Editors live in `src/tui/editors/` and are mapped by widget type in `src/tui/widget-editors.tsx`, so Ink/React are only loaded by TUI mode, never by the status-line render path.
 
 **Widget Registry Pattern:**
 - Located in src/utils/widgets.ts
@@ -127,7 +127,6 @@ All widgets must implement:
 - **Terminal width management**: Three modes for handling width (full, full-minus-40, full-until-compact)
 - **Flex separators**: Special separator type that expands to fill available space
 - **Powerline mode**: Optional Powerline-style rendering with arrow separators
-- **Custom commands**: Execute shell commands and display output in status line
 - **Mergeable items**: Items can be merged together with or without padding
 
 ## Bun Usage Preferences
@@ -146,16 +145,16 @@ Default to using Bun instead of Node.js:
   - Fix: Patches `build/parse-keypress.js` to correctly map `\x7f` to backspace
   - Applied automatically during `bun install` via `patchedDependencies` in package.json
   - Patch file: `patches/ink@6.2.0.patch`
-- **Build process**: Two-step build using `bun run build`
-  1. `bun build`: Bundles src/ccstatusline.ts into dist/ccstatusline.js targeting Node.js 14+
-  2. `postbuild`: Runs scripts/replace-version.ts to replace `__PACKAGE_VERSION__` placeholder with actual version from package.json
+- **Build process**: Build pipeline via `bun run build`
+  1. `scripts/clean-dist.ts`: removes the old `dist/` so stale hashed chunks cannot accumulate
+  2. `bun build`: Bundles src/ccstatusline.ts into dist/ccstatusline.js targeting Node.js 14+ with the TUI in a lazy chunk
+  3. `postbuild`: Runs scripts/replace-version.ts to replace `__PACKAGE_VERSION__` placeholder with actual version from package.json
 - **ESLint configuration**: Uses flat config format (eslint.config.js) with TypeScript and React plugins
 - **Dependencies**: All runtime dependencies are bundled using `--packages=external` for npm package
 - **Type checking and linting**: Run checks via `bun run lint` and use `bun run lint:fix` only when you intentionally want ESLint auto-fixes. Never use `npx eslint`, `eslint`, `tsx`, `bun tsc`, or any other variation directly
 - **Lint rules**: Never disable a lint rule via a comment, no matter how benign the lint warning or error may seem
-- **Testing**: Uses Vitest (via Bun) with 217 test files and ~4,500 test cases covering:
+- **Testing**: Uses Vitest (via Bun) with ~131 test files and ~2,400 test cases covering:
   - Model context detection and token calculation (src/utils/__tests__/model-context.test.ts)
-  - Context percentage calculations (src/utils/__tests__/context-percentage.test.ts)
   - JSONL transcript parsing (src/utils/__tests__/jsonl.test.ts)
   - Transcript analysis caching (src/utils/__tests__/transcript-cache.test.ts)
   - Widget rendering (src/widgets/__tests__/*.test.ts)

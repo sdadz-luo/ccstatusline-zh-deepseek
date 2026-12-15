@@ -5,7 +5,6 @@ import type {
     HideableState,
     Widget,
     WidgetEditorDisplay,
-    WidgetEditorProps,
     WidgetItem
 } from '../types/Widget';
 
@@ -16,7 +15,6 @@ import {
     getSpeedWidgetEditorDisplay,
     getSpeedWidgetHideableStates,
     getSpeedWidgetLabel,
-    renderSpeedWidgetEditor,
     renderSpeedWidgetValue
 } from './shared/speed-widget';
 
@@ -40,10 +38,6 @@ export class OutputSpeedWidget implements Widget {
 
     getHideableStates(): HideableState[] {
         return getSpeedWidgetHideableStates();
-    }
-
-    renderEditor(props: WidgetEditorProps) {
-        return renderSpeedWidgetEditor(props);
     }
 
     supportsRawValue(): boolean { return true; }

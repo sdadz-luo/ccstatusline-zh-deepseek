@@ -10,20 +10,10 @@ import {
 import type { RenderContext } from '../../types/RenderContext';
 import { DEFAULT_SETTINGS } from '../../types/Settings';
 import type { WidgetItem } from '../../types/Widget';
-import * as claudeSettings from '../../utils/claude-settings';
-import * as jsonl from '../../utils/jsonl';
 import { BlockResetTimerWidget } from '../BlockResetTimer';
-import { BlockTimerWidget } from '../BlockTimer';
 import { ContextBarWidget } from '../ContextBar';
-import { ContextPercentageWidget } from '../ContextPercentage';
-import { ContextPercentageUsableWidget } from '../ContextPercentageUsable';
-import { ExtraUsageUtilizationWidget } from '../ExtraUsageUtilization';
-import { FableWeeklyUsageWidget } from '../FableWeeklyUsage';
+import { MonthlyUsageWidget } from '../MonthlyUsage';
 import { SessionUsageWidget } from '../SessionUsage';
-import { SpendLimitUsageWidget } from '../SpendLimitUsage';
-import { WeeklyOpusUsageWidget } from '../WeeklyOpusUsage';
-import { WeeklyResetTimerWidget } from '../WeeklyResetTimer';
-import { WeeklySonnetUsageWidget } from '../WeeklySonnetUsage';
 import { WeeklyUsageWidget } from '../WeeklyUsage';
 
 const NOW = Date.parse('2026-04-01T12:00:00Z');
@@ -42,31 +32,21 @@ const context: RenderContext = {
     usageData: {
         sessionUsage: 25,
         weeklyUsage: 25,
-        weeklySonnetUsage: 25,
-        weeklyOpusUsage: 25,
-        fableUsage: 25,
-        spendLimitUsage: 25,
-        extraUsageEnabled: true,
-        extraUsageUtilization: 25,
+        monthlyUsage: 25,
         sessionResetAt: new Date(NOW + 0.75 * 5 * 3600000).toISOString(),
-        weeklyResetAt: new Date(NOW + 0.75 * 7 * 24 * 3600000).toISOString()
+        weeklyResetAt: new Date(NOW + 0.75 * 7 * 24 * 3600000).toISOString(),
+        monthlyResetAt: new Date(NOW + 0.75 * 30 * 24 * 3600000).toISOString()
     }
 };
 
 const cases = [
     { widget: new SessionUsageWidget(), type: 'session-usage', label: '时段: ', preview: '━━━───────────── 20%', cursor: true },
     { widget: new WeeklyUsageWidget(), type: 'weekly-usage', label: '周用量: ', preview: '━━────────────── 12%', cursor: true },
-    { widget: new WeeklySonnetUsageWidget(), type: 'weekly-sonnet-usage', label: '周 Sonnet: ', preview: '━─────────────── 8%', cursor: true },
-    { widget: new WeeklyOpusUsageWidget(), type: 'weekly-opus-usage', label: '周 Opus: ', preview: '━─────────────── 4%', cursor: true },
-    { widget: new FableWeeklyUsageWidget(), type: 'fable-weekly-usage', label: '周 Fable: ', preview: '━─────────────── 4%', cursor: true },
-    { widget: new SpendLimitUsageWidget(), type: 'spend-limit-usage', label: '消费限额: ', preview: '━━━━━━────────── 40%', cursor: false },
-    { widget: new ExtraUsageUtilizationWidget(), type: 'extra-usage-utilization', label: '超额: ', preview: '──────────────── 2.6%', cursor: false },
-    { widget: new BlockTimerWidget(), type: 'block-timer', label: '时段 ', preview: '━━━━━━━━━━━━──── 73.9%', cursor: false, oneDecimal: true },
-    { widget: new BlockResetTimerWidget(), type: 'reset-timer', label: '重置 ', preview: '━━────────────── 10.0%', cursor: false, oneDecimal: true },
-    { widget: new WeeklyResetTimerWidget(), type: 'weekly-reset-timer', label: '周重置 ', preview: '━━────────────── 10.0%', cursor: false, oneDecimal: true }
+    { widget: new MonthlyUsageWidget(), type: 'monthly-usage', label: '月用量: ', preview: '━─────────────── 8%', cursor: true },
+    { widget: new BlockResetTimerWidget(), type: 'reset-timer', label: '重置 ', preview: '━━────────────── 10.0%', cursor: false, oneDecimal: true }
 ];
 
-describe('细线进度条s across usage and timer widgets', () => {
+describe('细线进度条s across retained usage and timer widgets', () => {
     beforeEach(() => {
         vi.spyOn(Date, 'now').mockReturnValue(NOW);
     });
@@ -117,36 +97,6 @@ describe('细线进度条s across usage and timer widgets', () => {
             });
         });
     }
-
-    it('renders an empty line for an inactive block and retains no-data hiding', () => {
-        vi.spyOn(jsonl, 'getCachedBlockMetrics').mockReturnValue(null);
-        const widget = new BlockTimerWidget();
-        const item: WidgetItem = { id: 'block', type: 'block-timer', metadata: { display: 'line' } };
-        expect(widget.render(item, {}, DEFAULT_SETTINGS)).toBe('时段 ──────────────── 0.0%');
-        expect(widget.render({ ...item, metadata: { display: 'line', hide: 'no-data' } }, {}, DEFAULT_SETTINGS)).toBeNull();
-    });
-});
-
-describe('context 细线进度条s', () => {
-    beforeEach(() => {
-        vi.spyOn(claudeSettings, 'getAutoCompactConfig').mockReturnValue({});
-    });
-    afterEach(() => vi.restoreAllMocks());
-
-    it.each([
-        { widget: new ContextPercentageWidget(), type: 'context-percentage', live: '已用: ━━━───────────── 20.0%', remaining: '━━━━━━━━━━━━━─── 80.0%', preview: '已用: ━─────────────── 9.3%' },
-        { widget: new ContextPercentageUsableWidget(), type: 'context-percentage-usable', live: '已用: ━━━━──────────── 25.0%', remaining: '━━━━━━━━━━━━──── 75.0%', preview: '已用: ━━────────────── 11.6%' }
-    ])('renders $type live and preview values, with remaining mode and cycle support', ({ widget, type, live, remaining, preview }) => {
-        const item: WidgetItem = { id: type, type, metadata: { display: 'line' } };
-        expect(widget.render(item, context, DEFAULT_SETTINGS)).toBe(live);
-        expect(widget.render(item, { isPreview: true }, DEFAULT_SETTINGS)).toBe(preview);
-        expect(widget.render({ ...item, rawValue: true, metadata: { display: 'line', inverse: 'true' } }, context, DEFAULT_SETTINGS)).toBe(remaining);
-        expect(widget.getEditorDisplay(item).modifierText).toBe('(细线进度条)');
-        const line = widget.handleEditorAction('toggle-slider', { ...item, metadata: { display: 'slider-only', inverse: 'true' } });
-        expect(line).not.toBeNull();
-        expect(line?.metadata).toEqual({ display: 'line', inverse: 'true' });
-        expect(widget.handleEditorAction('toggle-slider', line ?? item)?.metadata).toEqual({ inverse: 'true' });
-    });
 
     it('retains the original 上下文进度条 line appearance in live and preview output', () => {
         const widget = new ContextBarWidget();

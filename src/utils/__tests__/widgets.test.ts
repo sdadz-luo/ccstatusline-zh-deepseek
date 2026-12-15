@@ -29,49 +29,37 @@ describe('widget catalog', () => {
         powerline: { ...DEFAULT_SETTINGS.powerline }
     };
 
-    it('builds catalog entries with categories from widget definitions', () => {
+    it('builds catalog entries with categories from the retained widget definitions', () => {
         const catalog = getWidgetCatalog(baseSettings);
 
-        const model = catalog.find(entry => entry.type === 'model');
-        const separator = catalog.find(entry => entry.type === 'separator');
-        const link = catalog.find(entry => entry.type === 'link');
-        const gitInsertions = catalog.find(entry => entry.type === 'git-insertions');
-        const gitDeletions = catalog.find(entry => entry.type === 'git-deletions');
-        const outputSpeed = catalog.find(entry => entry.type === 'output-speed');
-        const totalSpeed = catalog.find(entry => entry.type === 'total-speed');
-        const resetTimer = catalog.find(entry => entry.type === 'reset-timer');
-        const weeklyResetTimer = catalog.find(entry => entry.type === 'weekly-reset-timer');
-        const sessionForecast = catalog.find(entry => entry.type === 'block-forecast');
-        const sessionLimitTimer = catalog.find(entry => entry.type === 'block-limit-timer');
-        const weeklyLimitTimer = catalog.find(entry => entry.type === 'weekly-limit-timer');
-        const fableWeeklyLimitTimer = catalog.find(entry => entry.type === 'fable-weekly-limit-timer');
+        const expected = [
+            ['model', '模型', '核心'],
+            ['thinking-effort', '思考力度', '核心'],
+            ['git-status', 'Git 状态', 'Git'],
+            ['git-origin-owner-repo', 'Git Origin 所有者/仓库', 'Git'],
+            ['tokens-input', '输入 Token', 'Token'],
+            ['cache-hit-rate', '缓存命中率', '缓存'],
+            ['output-speed', '输出速度', 'Token 速度'],
+            ['session-cost', '会话费用', '会话'],
+            ['skills', '技能', '会话'],
+            ['compaction-counter', '压缩计数', '上下文'],
+            ['context-bar', '上下文进度条', '上下文'],
+            ['session-usage', '时段用量', '用量'],
+            ['weekly-usage', '周用量', '用量'],
+            ['monthly-usage', '月用量', '用量'],
+            ['reset-timer', '时段重置计时', '用量'],
+            ['separator', '分隔符', '布局']
+        ] as const;
+        for (const [type, displayName, category] of expected) {
+            const entry = catalog.find(candidate => candidate.type === type);
+            expect(entry?.displayName).toBe(displayName);
+            expect(entry?.category).toBe(category);
+        }
 
-        expect(model?.displayName).toBe('模型');
-        expect(model?.category).toBe('核心');
-        expect(separator?.displayName).toBe('分隔符');
-        expect(separator?.category).toBe('布局');
-        expect(link?.displayName).toBe('链接');
-        expect(link?.category).toBe('自定义');
-        expect(gitInsertions?.displayName).toBe('Git 新增');
-        expect(gitInsertions?.category).toBe('Git');
-        expect(gitDeletions?.displayName).toBe('Git 删除');
-        expect(gitDeletions?.category).toBe('Git');
-        expect(outputSpeed?.displayName).toBe('输出速度');
-        expect(outputSpeed?.category).toBe('Token 速度');
-        expect(totalSpeed?.displayName).toBe('总速度');
-        expect(totalSpeed?.category).toBe('Token 速度');
-        expect(resetTimer?.displayName).toBe('时段重置计时');
-        expect(resetTimer?.category).toBe('用量');
-        expect(weeklyResetTimer?.displayName).toBe('周重置计时');
-        expect(weeklyResetTimer?.category).toBe('用量');
-        expect(sessionForecast?.displayName).toBe('时段用量预测');
-        expect(sessionForecast?.category).toBe('用量');
-        expect(sessionLimitTimer?.displayName).toBe('时段额度耗尽计时');
-        expect(sessionLimitTimer?.category).toBe('用量');
-        expect(weeklyLimitTimer?.displayName).toBe('周额度耗尽计时');
-        expect(weeklyLimitTimer?.category).toBe('用量');
-        expect(fableWeeklyLimitTimer?.displayName).toBe('周 Fable 额度耗尽计时');
-        expect(fableWeeklyLimitTimer?.category).toBe('用量');
+        const types = new Set(catalog.map(entry => entry.type));
+        expect(types.has('git-branch')).toBe(false);
+        expect(types.has('custom-command')).toBe(false);
+        expect(types.has('total-speed')).toBe(false);
     });
 
     it('hides manual separator when default separator is configured', () => {
@@ -102,17 +90,7 @@ describe('widget catalog', () => {
     it('returns unique categories in discovery order', () => {
         const categories = getWidgetCatalogCategories(getWidgetCatalog(baseSettings));
 
-        expect(categories).toContain('核心');
-        expect(categories).toContain('Git');
-        expect(categories).toContain('Jujutsu');
-        expect(categories).toContain('上下文');
-        expect(categories).toContain('Token');
-        expect(categories).toContain('Token 速度');
-        expect(categories).toContain('会话');
-        expect(categories).toContain('用量');
-        expect(categories).toContain('环境');
-        expect(categories).toContain('自定义');
-        expect(categories).toContain('布局');
+        expect(categories).toEqual(['核心', 'Git', 'Token', '缓存', 'Token 速度', '会话', '用量', '上下文', '布局']);
     });
 
     it('returns runtime widget instances for non-layout widget types', () => {
@@ -142,24 +120,19 @@ describe('widget catalog', () => {
 });
 
 describe('legacy widget type aliases', () => {
-    it('resolves legacy git-pr type to the git-review widget instance', () => {
-        const canonical = getWidget('git-review');
-        const legacy = getWidget('git-pr');
-        expect(canonical).not.toBeNull();
-        expect(legacy).toBe(canonical);
+    it('does not resolve removed legacy widget types to a widget', () => {
+        expect(getWidget('git-review')).toBeNull();
+        expect(getWidget('git-pr')).toBeNull();
+        expect(isKnownWidgetType('git-pr')).toBe(false);
     });
 
-    it('treats legacy git-pr as a known widget type', () => {
-        expect(isKnownWidgetType('git-pr')).toBe(true);
-    });
-
-    it('does not list the legacy git-pr type in the catalog', () => {
+    it('does not list removed legacy types in the catalog', () => {
         const catalog = getWidgetCatalog({
             ...DEFAULT_SETTINGS,
             powerline: { ...DEFAULT_SETTINGS.powerline }
         });
         const types = new Set(catalog.map(entry => entry.type));
-        expect(types.has('git-review')).toBe(true);
+        expect(types.has('git-review')).toBe(false);
         expect(types.has('git-pr')).toBe(false);
     });
 });
@@ -241,33 +214,23 @@ describe('widget catalog filtering', () => {
     });
 
     it('matches display name with case-insensitive partial search', () => {
-        const results = filterWidgetCatalog(catalog, '全部', 'gIt br');
-        expect(results[0]?.type).toBe('git-branch');
+        const results = filterWidgetCatalog(catalog, '全部', 'gIt 状');
+        expect(results[0]?.type).toBe('git-status');
     });
 
-    it('matches type string search such as git-worktree', () => {
-        const results = filterWidgetCatalog(catalog, '全部', 'git-worktree');
-        expect(results[0]?.type).toBe('git-worktree');
+    it('matches type string search such as git-origin-owner-repo', () => {
+        const results = filterWidgetCatalog(catalog, '全部', 'git-origin-owner-repo');
+        expect(results[0]?.type).toBe('git-origin-owner-repo');
     });
 
     it('matches description search', () => {
-        const results = filterWidgetCatalog(catalog, '全部', '工作目录');
-        expect(results.some(entry => entry.type === 'current-working-dir')).toBe(true);
+        const results = filterWidgetCatalog(catalog, '全部', '5 小时');
+        expect(results.some(entry => entry.type === 'session-usage')).toBe(true);
     });
 
     it('applies category and query filters together', () => {
         const results = filterWidgetCatalog(catalog, 'Git', 'context');
         expect(results).toHaveLength(0);
-    });
-
-    it('fuzzy-matches initials across word boundaries (gb → Git Branch)', () => {
-        const results = filterWidgetCatalog(catalog, '全部', 'gb');
-        expect(results[0]?.type).toBe('git-branch');
-    });
-
-    it('prioritizes display-name fuzzy matches over description substring hits', () => {
-        const results = filterWidgetCatalog(catalog, '全部', 'tw');
-        expect(results[0]?.type).toBe('terminal-width');
     });
 
     it('prioritizes word-initial fuzzy matches over incidental subsequence matches', () => {

@@ -4,9 +4,9 @@
 
 _在终端中显示模型信息、Git 分支、Token 用量及其他实时指标_
 
-> **本仓库 = 中文汉化版 [ccstatusline-zh](https://github.com/huangguang1999/ccstatusline-zh) ＋ DeepSeek 模型 / opencode 网关适配。**
-> 血缘：`sirmalloc/ccstatusline`（英文原版）→ `huangguang1999/ccstatusline-zh`（中文汉化，本仓库基于其 **v2.2.37**）→ **本仓库**（叠加 12 处适配）。
-> 界面中文由汉化版完成（组件名称 / 分类 / 描述 / 菜单 / 提示等，88 类组件），本仓库只做适配层：**用 Claude 官方模型时表现与汉化版完全一致**，适配只在 DeepSeek / opencode 场景下生效。改动逐条列在 [本 Fork 的改动](#-本-fork-的改动)。
+> **本仓库 = 中文汉化版 [ccstatusline-zh](https://github.com/huangguang1999/ccstatusline-zh) 的精简 fork ＋ DeepSeek 模型 / opencode 网关适配。**
+> 血缘：`sirmalloc/ccstatusline`（英文原版）→ `huangguang1999/ccstatusline-zh`（中文汉化，本仓库基于其 **v2.2.37**）→ **本仓库**（叠加 DeepSeek / opencode 适配，并按本机配置精简为当前使用的 **18 个组件 + 2 个布局类型**）。
+> 被精简掉的 85 个上游组件不再打包，旧配置里的残留条目在加载时自动剔除并合并相邻分隔符；需要时可从 git 历史恢复。改动逐条列在 [本 Fork 的改动](#-本-fork-的改动)。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/sdadz-luo/ccstatusline-zh-deepseek/blob/main/LICENSE)
 [![Node.js Version](https://img.shields.io/node/v/ccstatusline.svg)](https://nodejs.org)
@@ -38,23 +38,13 @@ _在终端中显示模型信息、Git 分支、Token 用量及其他实时指标
 
 [ccstatusline](https://github.com/sirmalloc/ccstatusline) 是一个优秀的 Claude Code CLI 状态栏格式化工具，支持 80+ 种可定制组件、Powerline 主题、交互式 TUI 配置界面等丰富功能。上游汉化版在其基础上，将所有用户可见的英文文本替换为中文，包括：
 
-- **88 个组件**的名称、描述、分类标签（含 v2.2.13 新增的 Voice Status / 周 Sonnet 用量 / 周 Opus 用量，v2.2.17 新增的超额用量占比 / 超额用量剩余，v2.2.20 新增的 Remote Control Status，v2.2.22 新增的缓存命中率 / 缓存读取 / 缓存写入 / 超额已用，v2.2.24 新增的缓存计时器 / Git CI 状态 / 沙箱状态，v2.2.26 新增的周 Fable 用量，以及本 fork 新增的月用量）
-- **TUI 配置界面**的全部菜单项、帮助文本、提示信息、对话框
-- **布局组件**（分隔符、弹性分隔符）的名称和描述
-- **极简模式 / Minimalist Mode**、**模糊搜索组件选择器**、**Powerline 主题色延续**（v2.2.8）
-- **上下文窗口**、**Git 文件状态系列**（已暂存 / 未暂存 / 未跟踪 / 干净）、**短条形百分比模式**、**GitLab 支持**、**Reset Timer 时区/IANA 选择**、**TUI 环绕导航**、**`refreshInterval` 配置**（v2.2.10）
-- **Jujutsu VCS 系列**（书签 / 工作区 / 根目录 / 变更 / 增删 / 描述 / 修订）、**CompactionCounter 压缩计数**、**用量时间游标**、**Reset Timer 绝对时间戳**、**Powerline 端帽数量解锁**、**思考力度组件 xhigh 等级**（v2.2.12）
-- **Voice Status 语音状态组件**、**周 Sonnet / 周 Opus 用量组件**、**Timer 短进度条**、**Hook 输出静默**（v2.2.13）
-- **版本固定全局安装**（Pinned global install）、**管理安装 / 检查更新菜单**、**npm 仓库更新检测**、**固定安装版本不一致防错屏幕**（v2.2.14–v2.2.16）
-- **超额用量占比 / 超额用量剩余组件**（按量付费月度超额额度，支持禁用时隐藏）、**用量 API 空值桶兼容**、**Git 命令旧版本兼容与 `--no-optional-locks` 锁规避**（v2.2.17–v2.2.18）
-- **Git 子进程输出持久化缓存**（可配置 TTL，按 `.git/HEAD` / `.git/index` mtime 失效）、**`CCSTATUSLINE_WIDTH` 终端宽度覆盖**、**固定全局安装设为默认安装项**、**Windows 隐藏辅助进程窗口**（v2.2.19）
-- **Remote Control Status 远程控制状态组件**、**渐变色前景色支持**、**周重置计时器星期显示模式**、**Windows npm shim 执行修复**、**超额用量单位换算修正**、**Input/Output Token 组件优先使用累计转录指标**、**UsageFetch 缓存隔离改进**（v2.2.20）
-- **缓存命中率 / 缓存读取 / 缓存写入**（Cache Hit Rate / Cache Read / Cache Write）、**超额已用组件**（Extra Usage Used）、**压缩计数改用 compact_boundary 标记精准检测**（不再依赖上下文百分比推断）、**弹性分隔符 Powerline 路径修复**、**可覆盖字符字形（Glyph override）**、**每组件暗淡样式**（整体暗淡 / 括号暗淡）、**invalid settings.json 非破坏性恢复与警告**（v2.2.21–v2.2.22）
-- **缓存计时器 / Git CI 状态 / 沙箱状态组件**、**单侧默认内边距**、**选择性 Powerline 对齐**、**Git 分支与根目录宽度限制**、**当前目录字符**、**可配置上下文窗口兜底值**、**可组合压缩指标**、**`--version` 参数**、**用量缓存与加载态修复**、**异步 Git PR/CI 检查刷新**（v2.2.23–v2.2.25）
-- **周 Fable 用量组件**、**迁移账号的 `limits[]` 用量 API 兼容**、**压缩后上下文长度修正**、**隐藏组件分隔符保留**、**配置导入/导出及差异预览**（v2.2.26–v2.2.27）
-- **确认对话框** "是 / 否"
-- **分类筛选** "全部" 等界面元素
+本仓库相对上游汉化版的精简与适配范围：
 
+- **保留组件（18 个）**：`model`、`thinking-effort`、`tokens-input`、`tokens-output`、`tokens-cached`、`tokens-total`、`cache-hit-rate`、`context-bar`、`session-cost`、`compaction-counter`、`git-origin-owner-repo`、`git-status`、`output-speed`、`skills`、`session-usage`、`weekly-usage`、`monthly-usage`、`reset-timer`，以及布局类型 `separator` / `flex-separator`。
+- **移除组件（85 个）**：其余上游组件及其编辑器、测试、配套数据路径已删除；组件 type 登记在 `REMOVED_WIDGET_TYPES`，旧配置加载时自动剔除。
+- **界面中文**：保留组件的名称 / 分类 / 描述 / 菜单 / 提示来自汉化版，并继续支持 Claude 官方式中文界面。
+- **TUI 与通用渲染能力保留**：极简模式、模糊搜索组件选择器、Powerline 主题、自定义颜色、导入 / 导出配置等仍可用于保留的组件；组件编辑器拆到 `src/tui/editors/`，仅交互模式加载，状态栏渲染路径不再加载 Ink / React。
+- **用量数据源**：Claude 官方 OAuth 与 opencode go 两套都保留。
 内部标识符（如 settings.json 中的 widget type ID `"model"`、`"git-branch"` 等）保持英文不变，确保与上游版本的配置文件完全兼容。
 
 除中文化外，本仓库针对 **DeepSeek 模型 + opencode 网关**做了 10 处适配，逐条列在下一节；其中与费用 / 用量 / 速度相关的 6 处原理写在 [DeepSeek 适配](#-deepseek-适配)。
@@ -80,7 +70,7 @@ sirmalloc/ccstatusline            英文原版
 
 ## 🔧 本 Fork 的改动
 
-相对汉化版 **v2.2.37**，本仓库在其之上叠加 13 处适配改动（上游增量以 squash 合入，下表「提交」列为各改动的原始提交）：
+相对汉化版 **v2.2.37**，本仓库在其之上叠加 14 处适配改动（上游增量以 squash 合入，下表「提交」列为各改动的原始提交）：
 
 | #  | 改动                                                          | 提交      | 生效条件 |
 | -- | ------------------------------------------------------------- | --------- | -------- |
@@ -90,18 +80,19 @@ sirmalloc/ccstatusline            英文原版
 | 4  | 速度统计改用**分块末条时间戳**作区间终点，修正代理环境下速度虚高 | `bce02b3` | 一次调用被拆成多条记录时（单条记录时首=末，无差异） |
 | 5  | 用量组件接入 **opencode go 数据源**，并新增「月用量」组件 | `e55d0fb` | `ANTHROPIC_BASE_URL` 含 `opencode.ai` |
 | 6  | 用量百分比为整数时**不再补 `.0`** 小数位（避免暗示不存在的 0.1 分辨率） | `e9c0760` | 数据源给出整数时 |
-| 7  | 构建脚本去掉 `rm -rf`，**Windows 下可直接 `bun run build`** | `7099b1b` | — |
+| 7  | 构建前由 `scripts/clean-dist.ts` 清理 `dist`，再执行 `bun build`，**Windows 下可直接 `bun run build`** | `7099b1b` / 本次 | — |
 | 8  | 组件总数 88 → 89（新增「月用量」的注册、清单与测试） | `e55d0fb` | — |
 | 9  | 速度类组件的分母改为**解码时长**：请求起点 → 分块末条时间戳，再扣除首字延迟；无 `thinkingDurationMs` 的请求按 TTFT 中位数估算（窗口内优先，样本不足 2 个退回全会话） | `33dc49f` | 始终生效 |
 | 10 | 下线「**输入速度**」与「**首字延迟 (TTFT)**」组件（组件总数 90 → 88）：二者的分母都是 transcript 无法提供的首 token 时刻 | `da21f17` | 旧配置里的这两项在加载时自动剔除，因此贴到一起的分隔符合并为一个 |
 | 11 | 会话费用**波峰变红只对 DeepSeek 模型生效**，其他模型恒绿，不再被时段误导 | `fd3ef82` | 模型标识含 `deepseek` + `flash` |
 | 12 | opencode 用量接口改打官方现推的 **`/inference/go` 前缀**，防旧前缀静默退役 | `15cc8a6` | `ANTHROPIC_BASE_URL` 含 `opencode.ai` |
 | 13 | 状态栏渲染**缓存优先**：transcript 分析落盘缓存、usage 过期时后台刷新、git 命令并行预取 | `6979b45` | 始终生效 |
+| 14 | **精简 fork**：只保留当前配置使用的 18 个组件，移除 85 个未用组件及只服务它们的数据路径；组件编辑器移出渲染路径（状态栏渲染不再加载 Ink / React）；修复刷新时缓存竞态 | `641edac` 等 | 始终生效 |
 
 第 1–5、9、11、12 处的原理、口径与已知限制见 [DeepSeek 适配](#-deepseek-适配)，第 13 处见 [性能优化](#-性能优化)。另外两处补充说明：
 
 - **第 6 处**：opencode 的用量接口在服务端就 `Math.floor` 到整数（接口只返回 `status` / `percent` / `resetsAt` 三个字段，金额不进 JSON），再 `toFixed(1)` 只会补一个恒为 0 的小数位。Claude 官方源的 `utilization` 是真实小数，仍保留一位。
-- **第 7 处**：原脚本为 `rm -rf dist/* ; bun build ...`，其中的通配符在 Windows 的 cmd/PowerShell 下不展开，构建会失败；去掉后由 `bun build` 直接覆盖产物。
+- **第 7 处**：原脚本为 `rm -rf dist/* ; bun build ...`，其中的通配符在 Windows 的 cmd/PowerShell 下不展开，构建会失败；现改由跨平台的 `scripts/clean-dist.ts` 递归清理 `dist`，避免旧文件哈希分包残留。
 
 ---
 
@@ -185,32 +176,32 @@ Task 工具派生的子代理，其记录位于 `subagents/` 目录下，不在�
 
 ## ⚡ 性能优化
 
-状态栏每次刷新都由 Claude Code 新起一个进程，耗时集中在进程启动、transcript 解析与网络等待。本 Fork 做了三处缓存与调度优化，均为内部实现，对组件行为透明：
+状态栏每次刷新都由 Claude Code 新起一个进程，耗时集中在进程启动、transcript 解析与网络等待。本 Fork 做了以下缓存、调度与体积优化，对保留组件的行为透明：
 
-- **transcript 分析落盘缓存**：按 transcript 的路径、大小与修改时间（含其引用的子代理文件）缓存分析结果，文件未变化时直接复用，空闲刷新省约 95ms；agentId 收集并入主扫描，子代理统计不再二次全量扫主文件。
-- **usage 缓存过期时后台刷新**：缓存超过 180 秒后先返回旧值，由 detached 进程刷新，避免过期那一刻的同步网络等待（本机实测约 820ms）；数据最多滞后一个刷新周期。
+- **精简组件与编辑器拆包**：只保留 18 个组件，且把组件编辑器移到 `src/tui/editors/`（仅 TUI 交互模式按需加载）。状态栏主渲染路径静态 JS 从约 **2.42 MB** 降到约 **1.22 MB**（入口 50 KB → 26 KB，核心分包 1.69 MB → 0.51 MB；Ink / React 只在 TUI 分包加载）。
+- **transcript 分析落盘缓存**：按 transcript 的路径、大小与修改时间（含其引用的子代理文件）缓存分析结果，文件未变化时直接复用，空闲刷新省约 95ms；agentId 收集并入主扫描，子代理统计不再二次全量扫主文件；扫描失败不落盘并回退上次成功分析，缓存按扫描前快照写入，避免刷新竞态显示默认值。
+- **usage 缓存过期时后台刷新**：缓存超过 180 秒后先返回旧值，由 detached 进程刷新，避免过期那一刻的同步网络等待（本机实测约 820ms）；数据最多滞后一个刷新周期；缓存文件用临时文件 + rename 原子替换，避免读到半截 JSON 显示超时占位。
 - **git 命令并行预取**：状态栏所需的 `rev-parse` / `status` / `remote get-url` 在渲染前并行预热，git 缓存冷启动由约 489ms 降至 401ms。
+- **测试与开发开销**：全量测试由约 250 秒降至约 55 秒（用例数 4537 → 2389，仍保留保留路径的回归覆盖）。
 
-配套改动：`bun run lint` 的 ESLint 启用 `--cache`，增量检查约 6.7 秒（首次全量约 42 秒）。
+本机（Windows 11 + Node v26.15.0，已配置 `NODE_COMPILE_CACHE`）实测状态栏单次渲染中位耗时：精简前约 **215ms** → 精简后约 **182ms**。
 
-> 缓存位置：`~/.cache/ccstatusline/transcript-cache/`，可随时删除，下次渲染自动重建。硬件与环境差异较大，以上为 Windows 11 + Node 26 的实测值；Node 端可另设环境变量 `NODE_COMPILE_CACHE` 指向可写目录，进一步省约 25–30ms 冷启动时间。
+> 缓存位置：`~/.cache/ccstatusline/transcript-cache/`，可随时删除，下次渲染自动重建。硬件与环境差异较大；Node 端可另设环境变量 `NODE_COMPILE_CACHE` 指向可写目录，进一步省约 25–30ms 冷启动时间。
 
 ---
 
 ## ✨ 功能特性
 
-- **88 种可定制组件** — 模型、Git（含 PR / CI / 冲突 / 暂存 / Origin / Upstream / 工作树等细分组件）、Token、上下文、会话、费用、速度等
+- **18 种常用组件** — 模型、思考力度、Token 用量、缓存命中率、上下文进度条、会话费用、压缩计数、Git 状态 / Origin、输出速度、技能、时段 / 周 / 月用量、重置计时等（布局另有分隔符 / 弹性分隔符）
 - **交互式 TUI 配置** — 运行构建产物的 `setup` 子命令启动可视化配置界面
 - **Powerline 风格** — 内置多款 Powerline 主题，支持自定义分隔符，支持主题色跨行延续
 - **极简模式** — 一键让所有组件切换到"无标签"模式，状态栏更精简
 - **模糊搜索组件** — 添加组件时支持子串 / 首字母 / 模糊匹配，带实时高亮
-- **Claude 账户邮箱** — 状态栏显示当前登录的 Claude 账户邮箱
 - **多行布局** — 支持多行状态栏配置
 - **实时预览** — 配置时即时预览效果
 - **自定义颜色** — 每个组件支持独立的前景色和背景色设置
-- **自定义命令 & 文本 & 符号** — 可嵌入自定义 Shell 命令输出、静态文本或单字符符号/Emoji
-- **可点击链接** — 支持 OSC8 终端超链接（Git 分支、Git PR、仓库根目录等可配置）
-- **DeepSeek / opencode 适配** — 会话费用按官方峰谷价分时计价（价格表可外部覆盖）、代理 token 去重、速度口径修正（末块终点 + 扣除首字延迟、缺失时中位数估算；下线输入速度与首字延迟组件）、子代理用量汇总、opencode 套餐用量数据源（含月用量组件），详见 [本 Fork 的改动](#-本-fork-的改动)
+- **可点击链接** — Git Origin 组件支持 OSC8 仓库链接
+- **DeepSeek / opencode 适配** — 会话费用按官方峰谷价分时计价（价格表可外部覆盖）、代理 token 去重、速度口径修正（末块终点 + 扣除首字延迟、缺失时中位数估算）、子代理用量汇总、Claude 官方 / opencode 双用量数据源（含月用量组件），详见 [本 Fork 的改动](#-本-fork-的改动)
 - **跨平台** — 支持 macOS、Linux、Windows
 
 ---
@@ -310,7 +301,7 @@ node "/home/you/.claude/tools/ccstatusline-zh-deepseek/dist/ccstatusline.js" set
 
 Windows 上要注意两点（都用本机实测过）：
 
-- **构建**：`bun run build` 可直接跑（第 7 处改动去掉了原脚本里的 `rm -rf`，通配符在 cmd / PowerShell 下不展开会导致构建失败）。
+- **构建**：`bun run build` 可直接跑（由 `scripts/clean-dist.ts` 清理 `dist`，不依赖 shell 通配符）。
 - **宽度**：终端宽度探测返回空（上游行为），状态栏不按宽度截断、弹性分隔符不展开。实测同一份配置：不设变量时输出 `模型: Opus 4.6 | 费用: $0.01`，加 `CCSTATUSLINE_WIDTH=120` 后中间被填充到 80 列。需要宽度排版就在 `command` 前加 `CCSTATUSLINE_WIDTH=<列数>`。
 
 ---
@@ -345,113 +336,29 @@ node "/home/you/.claude/tools/ccstatusline-zh-deepseek/dist/ccstatusline.js" --c
 
 ## 🧩 可用组件
 
-### 核心
+本 Fork 只保留当前配置使用的 18 个组件（其余上游组件已删除，见 [关于本项目](#-关于本项目)）：
 
-| 组件     | 说明                                                  |
-| -------- | ----------------------------------------------------- |
-| 模型     | 显示当前 Claude 模型名称                              |
-| 风格     | 显示当前输出风格                                      |
-| 版本     | 显示 ccstatusline-zh 版本号                           |
-| 思考力度 | 显示当前思考力度等级                                  |
-| Vim 模式 | 显示当前 Vim 模式                                     |
-| 语音状态 | 显示 Claude Code 语音输入是否启用（4 种格式 + Nerd 字体） |
-| 沙箱状态 | 显示 Claude Code Bash 沙箱模式是否启用                |
-
-### Git
-
-| 组件                    | 说明                                           |
-| ----------------------- | ---------------------------------------------- |
-| Git 分支                | 显示当前 Git 分支名，支持 GitHub 链接          |
-| Git PR                  | 显示当前分支的 PR 信息（链接、状态、标题）     |
-| Git CI 状态             | 显示当前分支 PR 的 GitHub CI 检查状态          |
-| Git 变更                | 显示未提交的文件变更统计                       |
-| Git 新增                | 显示未提交的新增行数                           |
-| Git 删除                | 显示未提交的删除行数                           |
-| Git 状态                | 汇总状态指示：+暂存 / *未暂存 / ?未跟踪 / !冲突 |
-| Git 已暂存              | 存在已暂存变更时显示 +                         |
-| Git 未暂存              | 存在未暂存变更时显示 *                         |
-| Git 未跟踪              | 存在未跟踪文件时显示 ?                         |
-| Git 冲突                | 显示合并冲突数量                               |
-| Git 超前/滞后           | 显示相对 upstream 的提交领先/落后数            |
-| Git SHA                 | 显示简短提交哈希                               |
-| Git Origin 所有者/仓库  | 显示 origin 远程的 owner / repo                |
-| Git Upstream 所有者/仓库 | 显示 upstream 远程的 owner / repo             |
-| Git 是否 Fork           | 当仓库是 upstream 的 fork 时显示标识           |
-| Git 根目录              | 显示 Git 仓库根目录名                          |
-| Git 工作树              | 显示 Git 工作树信息                            |
-| Git 工作树模式/名称/分支 | 工作树模式指示与详细信息                      |
-
-### Token
-
-| 组件       | 说明                |
-| ---------- | ------------------- |
-| 输入 Token | 显示输入 Token 数量 |
-| 输出 Token | 显示输出 Token 数量 |
-| 缓存 Token | 显示缓存 Token 数量 |
-| 总 Token   | 显示 Token 合计     |
-
-### Token 速度
-
-| 组件     | 说明                                   |
-| -------- | -------------------------------------- |
-| 输出速度 | 显示解码速度（已扣除首字延迟，tok/s） |
-| 总速度   | 显示解码口径的总速度（输入+输出，tok/s） |
-
-### 上下文
-
-| 组件             | 说明                       |
-| ---------------- | -------------------------- |
-| 上下文长度       | 显示当前上下文 Token 数    |
-| 上下文 %         | 显示上下文使用百分比       |
-| 上下文 %（可用） | 显示可用上下文百分比       |
-| 上下文进度条     | 以进度条形式显示上下文用量 |
-
-### 会话
-
-| 组件           | 说明                          |
-| -------------- | ----------------------------- |
-| 会话时钟       | 显示当前会话持续时间          |
-| 会话费用       | 显示当前会话预估费用（DeepSeek 模型按峰谷分时计价） |
-| 会话名称       | 显示 Claude Code 会话名称     |
-| 会话用量       | 显示会话 API 用量             |
-| 周用量         | 显示本周 API 用量             |
-| 月用量         | 显示本月 API 用量（opencode 数据源） |
-| 周 Sonnet 用量 | 显示本周 Sonnet 模型 API 用量 |
-| 周 Opus 用量   | 显示本周 Opus 模型 API 用量   |
-| 周 Fable 用量  | 显示本周 Fable 模型 API 用量  |
-| 超额用量占比   | 显示超额用量（按量付费）占比       |
-| 超额用量剩余   | 显示每月超额用量额度的剩余金额（美元） |
-| 时段计时器     | 显示当前 5 小时时段已用时间   |
-| 时段重置计时   | 显示时段重置窗口剩余时间      |
-| 周重置计时     | 显示周重置剩余时间            |
-| Claude 会话 ID | 显示当前 Claude 会话 ID       |
-| Claude 账户邮箱 | 显示当前登录的 Claude 账户邮箱 |
-| 技能           | 显示 Claude Code 技能调用信息 |
-| 缓存计时器     | 显示提示词缓存 TTL 的剩余时间  |
-
-### 环境
-
-| 组件     | 说明                 |
-| -------- | -------------------- |
-| 当前目录 | 显示当前工作目录     |
-| 终端宽度 | 显示终端列数         |
-| 内存用量 | 显示系统内存使用情况 |
-
-### 自定义
-
-| 组件       | 说明                      |
-| ---------- | ------------------------- |
-| 自定义文本 | 显示用户自定义文本        |
-| 自定义命令 | 执行 Shell 命令并显示输出 |
-| 自定义符号 | 显示自定义单字符符号或 Emoji |
-| 链接       | 显示可点击的终端超链接    |
-
-### 布局
-
-| 组件       | 说明                         |
-| ---------- | ---------------------------- |
-| 分隔符     | 组件之间的固定分隔符         |
-| 弹性分隔符 | 自动填充剩余空间的弹性分隔符 |
+| 分类 | 组件 | type | 说明 |
+| --- | --- | --- | --- |
+| 核心 | 模型 | `model` | 显示当前模型名称 |
+| 核心 | 思考力度 | `thinking-effort` | 显示当前思考力度等级 |
+| Token | 输入 Token | `tokens-input` | 输入 Token 数量 |
+| Token | 输出 Token | `tokens-output` | 输出 Token 数量 |
+| Token | 缓存 Token | `tokens-cached` | 缓存读取 + 写入 Token 数量 |
+| Token | 总 Token | `tokens-total` | Token 合计 |
+| 缓存 | 缓存命中率 | `cache-hit-rate` | 缓存读取 / 总输入（支持轮次 / 会话范围） |
+| Token 速度 | 输出速度 | `output-speed` | 解码速度（扣除首字延迟，tok/s） |
+| 上下文 | 上下文进度条 | `context-bar` | 以进度条显示上下文用量 |
+| 会话 | 会话费用 | `session-cost` | 会话预估费用（DeepSeek 分时计价，含子代理） |
+| 会话 | 压缩计数 | `compaction-counter` | 上下文压缩次数 / Token 回收 |
+| Git | Git 状态 | `git-status` | + 暂存 / * 未暂存 / ? 未跟踪 / ! 冲突 |
+| Git | Git Origin 所有者/仓库 | `git-origin-owner-repo` | origin 的 owner/repo，可点击链接 |
+| 会话 | 技能 | `skills` | Hook 记录的技能调用 |
+| 用量 | 时段用量 | `session-usage` | 5 小时窗口已用百分比 |
+| 用量 | 周用量 | `weekly-usage` | 每周已用百分比 |
+| 用量 | 月用量 | `monthly-usage` | 每月已用百分比（opencode go 数据源） |
+| 用量 | 时段重置计时 | `reset-timer` | 5 小时窗口剩余时间 |
+| 布局 | 分隔符 / 弹性分隔符 | `separator` / `flex-separator` | 固定分隔 / 填充剩余宽度 |
 
 ---
 
@@ -538,9 +445,9 @@ bun test
 | `bun run build`          | ✅ 产出 `dist/ccstatusline.js`（3.31 MB），版本占位符被替换为 package.json 的版本 |
 | `node dist/ccstatusline.js`（管道喂 `scripts/payload.example.json`） | ✅ 正常渲染中文状态栏，无配置时写入一份默认 settings.json |
 | `bun run lint`           | ✅ 通过                                                                           |
-| `bun test`               | ⚠️ 1951 项中 1949 通过、2 项失败                                                  |
+| `bun test`               | ⚠️ 2389 项中 2358 通过、22 跳过、9 项失败（均为 Windows 环境既有基线失败） |
 
-关于那 2 项失败：都在**基线提交上同样失败**，且都是 Windows 环境所致，与本仓库的改动无关——一项是符号链接用例（Windows 建符号链接需开发者模式 / 管理员权限），另一项是全量跑时 `execFileSync` 的 stdio 断言被同进程其他用例的调用干扰（单跑该文件即通过）。CI 只在 `ubuntu-latest` 上运行，不受影响。
+9 项失败均在 Windows 环境上由符号链接权限（EPERM）、目录权限位（0o700 断言）、盘符路径差异或只读文件错误码（EACCES vs EPERM）导致，与组件精简无关；CI 只在 `ubuntu-latest` 上运行，不受影响。
 
 > 构建产物与构建机器的路径无关：同一份源码在两台不同目录下构建，产物只在内嵌的 `__dirname` 字符串上不同；该字符串仅用于开发模式（版本占位符未被替换时）的兜底，发布产物用不到。
 
@@ -562,14 +469,16 @@ bun test
 ```text
 src/
 ├── ccstatusline.ts          # 入口文件
-├── widgets/                 # 组件目录（88 个组件）
+├── widgets/                 # 组件目录（18 个组件）
 │   ├── Model.ts
-│   ├── GitBranch.ts
+│   ├── GitStatus.ts
 │   ├── TokensInput.ts
-│   ├── shared/              # 共享工具函数
+│   ├── shared/              # 渲染共享工具（无 React 依赖）
 │   └── ...
-├── tui/                     # TUI 配置界面
+├── tui/                     # TUI 配置界面（按需加载，含 Ink / React）
 │   ├── App.tsx
+│   ├── editors/             # 组件编辑器组件
+│   ├── widget-editors.tsx   # 组件 type → 编辑器注册表
 │   └── components/          # 界面组件
 ├── utils/                   # 工具函数
 └── types/                   # 类型定义

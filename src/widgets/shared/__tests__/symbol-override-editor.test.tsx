@@ -9,12 +9,10 @@ import {
 } from 'vitest';
 
 import { waitFor } from '../../../tui/__tests__/helpers/wait-for-ink';
+import { renderSymbolSlotsEditor } from '../../../tui/editors/symbol-override-editor';
 import type { WidgetItem } from '../../../types/Widget';
 import { getVisibleWidth } from '../../../utils/ansi';
-import {
-    renderSymbolSlotsEditor,
-    type SymbolSlot
-} from '../symbol-override';
+import type { SymbolSlot } from '../symbol-override';
 
 class MockTtyStream extends PassThrough {
     isTTY = true;

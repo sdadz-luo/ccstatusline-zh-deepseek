@@ -9,35 +9,15 @@ import {
 
 import type { RenderContext } from '../../types/RenderContext';
 import { DEFAULT_SETTINGS } from '../../types/Settings';
-import type {
-    Widget,
-    WidgetItem
-} from '../../types/Widget';
-import { mockExecutableResolution } from '../../utils/__tests__/executable-path-test-helpers';
+import type { WidgetItem } from '../../types/Widget';
 import { gitCommandOf } from '../../utils/__tests__/git-test-helpers';
 import { clearGitCache } from '../../utils/git';
 import { renderOsc8Link } from '../../utils/hyperlink';
-import { GitOriginOwnerWidget } from '../GitOriginOwner';
 import { GitOriginOwnerRepoWidget } from '../GitOriginOwnerRepo';
-import { GitOriginRepoWidget } from '../GitOriginRepo';
-import { GitUpstreamOwnerWidget } from '../GitUpstreamOwner';
-import { GitUpstreamOwnerRepoWidget } from '../GitUpstreamOwnerRepo';
-import { GitUpstreamRepoWidget } from '../GitUpstreamRepo';
 
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
 
-// The widgets by type, imported directly: the full registry also loads widgets
-// that need more of child_process than this mock provides
-const WIDGETS_BY_TYPE: Record<string, Widget> = {
-    'git-origin-owner': new GitOriginOwnerWidget(),
-    'git-origin-repo': new GitOriginRepoWidget(),
-    'git-origin-owner-repo': new GitOriginOwnerRepoWidget(),
-    'git-upstream-owner': new GitUpstreamOwnerWidget(),
-    'git-upstream-repo': new GitUpstreamRepoWidget(),
-    'git-upstream-owner-repo': new GitUpstreamOwnerRepoWidget()
-};
-const getWidget = (type: string): Widget | undefined => WIDGETS_BY_TYPE[type];
-
+const widget = new GitOriginOwnerRepoWidget();
 const mockExecFileSync = execFileSync as unknown as { mockImplementation: (impl: (command: string, args: string[], options?: { cwd?: string }) => string) => void };
 
 // A fork (origin and upstream on different owners), a clone with only origin,
@@ -49,8 +29,6 @@ const REMOTE_URLS: Record<string, Record<string, string>> = {
     [repos.bare]: {}
 };
 
-// Answers `git remote get-url -- <name>` like git would; anything else, such as
-// the tracking-branch lookup, fails as it does with no upstream branch set
 beforeEach(() => {
     clearGitCache();
     mockExecFileSync.mockImplementation((_command, args, options) => {
@@ -65,75 +43,55 @@ beforeEach(() => {
 
 const live = (cwd: string): RenderContext => ({ isPreview: false, gitCacheTtlSeconds: 0, data: { cwd } });
 
-function render(type: string, context: RenderContext, metadata?: Record<string, string>): string | null {
-    const widget = getWidget(type);
-    if (!widget) {
-        throw new Error(`no widget registered for ${type}`);
-    }
-    const item: WidgetItem = { id: 'w', type, metadata };
+function render(context: RenderContext, metadata?: Record<string, string>): string | null {
+    const item: WidgetItem = { id: 'w', type: 'git-origin-owner-repo', metadata };
     return widget.render(item, context, DEFAULT_SETTINGS);
 }
 
-// Each widget: its preview text and link, what it shows in the fork and the
-// clone, its placeholder without the remote, and the state that hides it
-const WIDGETS = [
-    { type: 'git-origin-owner', preview: ['owner', 'https://github.com/owner/repo'], fork: 'me', clone: 'me', missing: '无远程', hideKey: 'no-remote' },
-    { type: 'git-origin-repo', preview: ['repo', 'https://github.com/owner/repo'], fork: 'proj', clone: 'tool', missing: '无远程', hideKey: 'no-remote' },
-    { type: 'git-origin-owner-repo', preview: ['owner/repo', 'https://github.com/owner/repo'], fork: 'me/proj', clone: 'me/tool', missing: '无远程', hideKey: 'no-remote' },
-    { type: 'git-upstream-owner', preview: ['upstream-owner', 'https://github.com/upstream-owner/repo'], fork: 'them', clone: null, missing: '无上游', hideKey: 'no-upstream' },
-    { type: 'git-upstream-repo', preview: ['upstream-repo', 'https://github.com/upstream-owner/upstream-repo'], fork: 'proj', clone: null, missing: '无上游', hideKey: 'no-upstream' },
-    { type: 'git-upstream-owner-repo', preview: ['upstream-owner/upstream-repo', 'https://github.com/upstream-owner/upstream-repo'], fork: 'them/proj', clone: null, missing: '无上游', hideKey: 'no-upstream' }
-] as const;
-
-mockExecutableResolution();
-
-describe.each(WIDGETS)('$type', ({ type, preview: [previewText, previewUrl], fork, clone, missing, hideKey }) => {
+describe('git-origin-owner-repo', () => {
     it('shows sample text in the preview, linked when asked', () => {
-        expect(render(type, { isPreview: true })).toBe(previewText);
-        expect(render(type, { isPreview: true }, { linkToRepo: 'true' })).toBe(renderOsc8Link(previewUrl, previewText));
+        expect(render({ isPreview: true })).toBe('owner/repo');
+        expect(render({ isPreview: true }, { linkToRepo: 'true' })).toBe(renderOsc8Link('https://github.com/owner/repo', 'owner/repo'));
     });
 
     it('shows the remote\'s part, linked to the repository when asked', () => {
-        expect(render(type, live(repos.fork))).toBe(fork);
-        const linkUrl = type.startsWith('git-origin') ? 'https://github.com/me/proj' : 'https://github.com/them/proj';
-        expect(render(type, live(repos.fork), { linkToRepo: 'true' })).toBe(renderOsc8Link(linkUrl, fork));
+        expect(render(live(repos.fork))).toBe('me/proj');
+        expect(render(live(repos.fork), { linkToRepo: 'true' })).toBe(renderOsc8Link('https://github.com/me/proj', 'me/proj'));
     });
 
     it('shows a placeholder without the remote, or nothing when that state is hidden', () => {
-        expect(render(type, live(repos.bare))).toBe(missing);
-        expect(render(type, live(repos.bare), { hide: hideKey })).toBeNull();
+        expect(render(live(repos.bare))).toBe('无远程');
+        expect(render(live(repos.bare), { hide: 'no-remote' })).toBeNull();
     });
 
     it('reads the clone too', () => {
-        expect(render(type, live(repos.clone))).toBe(clone ?? missing);
+        expect(render(live(repos.clone))).toBe('me/tool');
     });
 
     it('offers the link toggle and labels it, and hides on the missing remote', () => {
-        const widget = getWidget(type);
-        expect(widget?.getCustomKeybinds?.().map(keybind => keybind.key)).toContain('l');
-        expect(widget?.getEditorDisplay({ id: 'w', type, metadata: { linkToRepo: 'true' } }).modifierText).toContain('链接');
-        expect(widget?.getHideableStates?.().map(state => state.key)).toEqual([hideKey]);
-        const toggled = widget?.handleEditorAction?.('toggle-link', { id: 'w', type });
+        expect(widget.getCustomKeybinds().map(keybind => keybind.key)).toContain('l');
+        expect(widget.getEditorDisplay({ id: 'w', type: 'git-origin-owner-repo', metadata: { linkToRepo: 'true' } }).modifierText).toContain('链接');
+        expect(widget.getHideableStates().map(state => state.key)).toEqual(['no-remote']);
+        const toggled = widget.handleEditorAction('toggle-link', { id: 'w', type: 'git-origin-owner-repo' });
         expect(toggled?.metadata?.linkToRepo).toBe('true');
-        expect(widget?.supportsRawValue()).toBe(false);
-        expect(widget?.getCategory()).toBe('Git');
-    });
-});
-
-describe('git-origin-owner-repo owner only when fork', () => {
-    const ownerOnly = { ownerOnlyWhenFork: 'true' };
-
-    it('shows just the owner in a fork, and owner/repo otherwise', () => {
-        expect(render('git-origin-owner-repo', live(repos.fork), ownerOnly)).toBe('me');
-        expect(render('git-origin-owner-repo', live(repos.clone), ownerOnly)).toBe('me/tool');
-        expect(render('git-origin-owner-repo', { isPreview: true }, ownerOnly)).toBe('owner');
+        expect(widget.supportsRawValue()).toBe(false);
+        expect(widget.getCategory()).toBe('Git');
     });
 
-    it('toggles with (o) and labels it', () => {
-        const widget = getWidget('git-origin-owner-repo');
-        expect(widget?.getCustomKeybinds?.().map(keybind => keybind.key)).toEqual(['l', 'o']);
-        expect(widget?.handleEditorAction?.('toggle-owner-only', { id: 'w', type: 'git-origin-owner-repo' })?.metadata).toEqual(ownerOnly);
-        expect(widget?.getEditorDisplay({ id: 'w', type: 'git-origin-owner-repo', metadata: { linkToRepo: 'true', ...ownerOnly } }).modifierText)
-            .toBe('(链接, Fork 时仅显示所有者)');
+    describe('owner only when fork', () => {
+        const ownerOnly = { ownerOnlyWhenFork: 'true' };
+
+        it('shows just the owner in a fork, and owner/repo otherwise', () => {
+            expect(render(live(repos.fork), ownerOnly)).toBe('me');
+            expect(render(live(repos.clone), ownerOnly)).toBe('me/tool');
+            expect(render({ isPreview: true }, ownerOnly)).toBe('owner');
+        });
+
+        it('toggles with (o) and labels it', () => {
+            expect(widget.getCustomKeybinds().map(keybind => keybind.key)).toEqual(['l', 'o']);
+            expect(widget.handleEditorAction('toggle-owner-only', { id: 'w', type: 'git-origin-owner-repo' })?.metadata).toEqual(ownerOnly);
+            expect(widget.getEditorDisplay({ id: 'w', type: 'git-origin-owner-repo', metadata: { linkToRepo: 'true', ...ownerOnly } }).modifierText)
+                .toBe('(链接, Fork 时仅显示所有者)');
+        });
     });
 });

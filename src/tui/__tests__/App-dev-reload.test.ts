@@ -131,7 +131,7 @@ describe('App under dev reload', () => {
             ...DEFAULT_SETTINGS,
             lines: [
                 [{ id: 'a', type: 'model' }],
-                [{ id: 'b', type: 'custom-text', customText: 'unsaved edit' }]
+                [{ id: 'b', type: 'model', metadata: { label: 'unsaved edit' } }]
             ]
         };
         writeDevReloadSnapshot(stateFile, {
@@ -190,7 +190,7 @@ describe('App under dev reload', () => {
     // than the file, and the next save would write them back over it
     it('keeps the snapshot for a crash after the reload, but drops it once the settings are saved', async () => {
         writeDevReloadSnapshot(stateFile, {
-            settings: { ...DEFAULT_SETTINGS, lines: [[{ id: 'a', type: 'custom-text', customText: 'unsaved edit' }]] },
+            settings: { ...DEFAULT_SETTINGS, lines: [[{ id: 'a', type: 'model', metadata: { label: 'unsaved edit' } }]] },
             originalSettings: DEFAULT_SETTINGS,
             screen: 'items',
             selectedLine: 0,
@@ -217,7 +217,7 @@ describe('App under dev reload', () => {
             await waitFor(() => {
                 expect(stripAnsi(chunks.join(''))).toContain('unsaved edit');
             });
-            expect(readDevReloadSnapshot(stateFile)?.settings.lines[0]?.[0]?.customText).toBe('unsaved edit');
+            expect(readDevReloadSnapshot(stateFile)?.settings.lines[0]?.[0]?.metadata?.label).toBe('unsaved edit');
 
             stdin.write(CTRL_S);
             await waitFor(() => {
