@@ -34,7 +34,9 @@ import {
     buildTranscriptOptionsKey,
     readCachedAgentIds,
     readCachedTranscriptAnalysis,
-    writeCachedTranscriptAnalysis
+    readFallbackTranscriptAnalysis,
+    writeCachedTranscriptAnalysis,
+    type TranscriptCacheSnapshot
 } from './transcript-cache';
 
 export interface SpeedMetricsCollection {
@@ -790,11 +792,16 @@ function createEmptyScanResult(options: TranscriptScanOptions, speedWindows: num
     };
 }
 
-async function scanTranscript(transcriptPath: string, options: TranscriptScanOptions): Promise<TranscriptScanResult> {
+interface TranscriptScanOutcome {
+    result: TranscriptScanResult;
+    failed: boolean;
+}
+
+async function scanTranscriptWithOutcome(transcriptPath: string, options: TranscriptScanOptions): Promise<TranscriptScanOutcome> {
     const speedWindows = normalizeSpeedWindows(options.speedWindowSeconds);
     const emptyResult = createEmptyScanResult(options, speedWindows);
     if (!fs.existsSync(transcriptPath)) {
-        return emptyResult;
+        return { result: emptyResult, failed: true };
     }
 
     const tokenState = options.includeTokenMetrics ? createTokenMetricState() : null;
@@ -871,19 +878,57 @@ async function scanTranscript(transcriptPath: string, options: TranscriptScanOpt
         }
 
         return {
-            tokenMetrics: tokenState ? finishTokenMetrics(tokenState) : null,
-            sessionDuration: options.includeSessionDuration
-                ? formatSessionDuration(firstTimestampMs, lastTimestampMs)
-                : null,
-            speedMetricsCollection,
-            compactionData,
-            thinkingEffort,
-            sessionName: sessionName ?? automaticTitle,
-            agentIds: referencedAgentIds ? [...referencedAgentIds] : []
+            result: {
+                tokenMetrics: tokenState ? finishTokenMetrics(tokenState) : null,
+                sessionDuration: options.includeSessionDuration
+                    ? formatSessionDuration(firstTimestampMs, lastTimestampMs)
+                    : null,
+                speedMetricsCollection,
+                compactionData,
+                thinkingEffort,
+                sessionName: sessionName ?? automaticTitle,
+                agentIds: referencedAgentIds ? [...referencedAgentIds] : []
+            },
+            failed: false
         };
     } catch {
-        return emptyResult;
+        return { result: emptyResult, failed: true };
     }
+}
+
+async function scanTranscript(transcriptPath: string, options: TranscriptScanOptions): Promise<TranscriptScanResult> {
+    return (await scanTranscriptWithOutcome(transcriptPath, options)).result;
+}
+
+function statTranscriptFile(transcriptPath: string): TranscriptCacheSnapshot | null {
+    try {
+        const stat = fs.statSync(transcriptPath);
+        return { size: stat.size, mtimeMs: stat.mtimeMs };
+    } catch {
+        return null;
+    }
+}
+
+function transcriptStillMatches(transcriptPath: string, snapshot: TranscriptCacheSnapshot): boolean {
+    const current = statTranscriptFile(transcriptPath);
+    return current !== null && current.size === snapshot.size && current.mtimeMs === snapshot.mtimeMs;
+}
+
+function buildTranscriptAnalysis(result: TranscriptScanResult): TranscriptAnalysis {
+    return {
+        tokenMetrics: result.tokenMetrics ?? createEmptyTokenMetrics(),
+        sessionDuration: result.sessionDuration,
+        speedMetricsCollection: result.speedMetricsCollection,
+        compactionData: result.compactionData,
+        thinkingEffort: result.thinkingEffort,
+        sessionName: result.sessionName,
+        agentIds: result.agentIds
+    };
+}
+
+function createEmptyTranscriptAnalysis(options: TranscriptAnalysisOptions): TranscriptAnalysis {
+    const speedWindows = normalizeSpeedWindows(options.speedWindowSeconds);
+    return buildTranscriptAnalysis(createEmptyScanResult({ ...options, includeTokenMetrics: true }, speedWindows));
 }
 
 export async function getTranscriptAnalysis(
@@ -896,20 +941,32 @@ export async function getTranscriptAnalysis(
         return cached;
     }
 
-    const result = await scanTranscript(transcriptPath, {
+    const snapshot = statTranscriptFile(transcriptPath);
+    if (!snapshot) {
+        // The file may be momentarily absent while Claude Code replaces it;
+        // reuse the last good scan instead of flashing zeroed values.
+        return readFallbackTranscriptAnalysis(transcriptPath, optionsKey) ?? createEmptyTranscriptAnalysis(options);
+    }
+
+    const outcome = await scanTranscriptWithOutcome(transcriptPath, {
         ...options,
         includeTokenMetrics: true
     });
-    const analysis: TranscriptAnalysis = {
-        tokenMetrics: result.tokenMetrics ?? createEmptyTokenMetrics(),
-        sessionDuration: result.sessionDuration,
-        speedMetricsCollection: result.speedMetricsCollection,
-        compactionData: result.compactionData,
-        thinkingEffort: result.thinkingEffort,
-        sessionName: result.sessionName,
-        agentIds: result.agentIds
-    };
-    writeCachedTranscriptAnalysis(transcriptPath, optionsKey, analysis);
+    if (outcome.failed) {
+        // Never persist a failed scan: an empty result cached against the
+        // current file fingerprint would keep every transcript-backed widget
+        // at its default until the transcript changes again.
+        return readFallbackTranscriptAnalysis(transcriptPath, optionsKey) ?? createEmptyTranscriptAnalysis(options);
+    }
+
+    const analysis = buildTranscriptAnalysis(outcome.result);
+    // The scan takes tens of milliseconds while Claude Code may append to the
+    // transcript. Only stamp the cache with the snapshot taken before the scan
+    // when the file is still at that snapshot; otherwise let the next repaint
+    // rescan instead of caching an analysis that missed the append.
+    if (transcriptStillMatches(transcriptPath, snapshot)) {
+        writeCachedTranscriptAnalysis(transcriptPath, optionsKey, analysis, snapshot);
+    }
     return analysis;
 }
 

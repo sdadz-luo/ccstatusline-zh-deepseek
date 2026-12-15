@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -125,12 +126,29 @@ function expectTokenMetrics(metrics: TokenMetrics, expected: Partial<TokenMetric
 
 describe('jsonl transcript metrics', () => {
     const tempRoots: string[] = [];
+    const tempCacheFiles: string[] = [];
+
+    function transcriptCacheFile(transcriptPath: string): string {
+        const hash = createHash('sha256')
+            .update(path.resolve(transcriptPath))
+            .digest('hex')
+            .slice(0, 20);
+        const cacheFile = path.join(os.homedir(), '.cache', 'ccstatusline', 'transcript-cache', `${hash}.json`);
+        tempCacheFiles.push(cacheFile);
+        return cacheFile;
+    }
 
     afterEach(() => {
         while (tempRoots.length > 0) {
             const root = tempRoots.pop();
             if (root) {
                 fs.rmSync(root, { recursive: true, force: true });
+            }
+        }
+        while (tempCacheFiles.length > 0) {
+            const cacheFile = tempCacheFiles.pop();
+            if (cacheFile) {
+                fs.rmSync(cacheFile, { force: true });
             }
         }
     });
@@ -192,6 +210,47 @@ describe('jsonl transcript metrics', () => {
     it('returns null for missing transcript files', async () => {
         const duration = await getSessionDuration('/tmp/ccstatusline-jsonl-metrics-missing.jsonl');
         expect(duration).toBeNull();
+    });
+
+    it('does not cache a scan that failed to read the transcript', async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ccstatusline-jsonl-metrics-'));
+        tempRoots.push(root);
+        // A directory stats as existing but cannot be streamed as JSONL.
+        const unreadablePath = path.join(root, 'unreadable.jsonl');
+        fs.mkdirSync(unreadablePath);
+        const cacheFile = transcriptCacheFile(unreadablePath);
+
+        const analysis = await getTranscriptAnalysis(unreadablePath, { includeSpeedMetrics: true });
+
+        expect(analysis.tokenMetrics.totalTokens).toBe(0);
+        expect(fs.existsSync(cacheFile)).toBe(false);
+    });
+
+    it('falls back to the last good analysis when a rescan fails', async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ccstatusline-jsonl-metrics-'));
+        tempRoots.push(root);
+        const transcriptPath = path.join(root, 'fallback.jsonl');
+        fs.writeFileSync(transcriptPath, `${makeUsageLine({
+            timestamp: '2026-01-01T10:00:00.000Z',
+            input: 120,
+            output: 30,
+            messageId: 'msg_fallback'
+        })}\n`);
+        const cacheFile = transcriptCacheFile(transcriptPath);
+
+        const first = await getTranscriptAnalysis(transcriptPath, { includeSpeedMetrics: true });
+        expect(first.tokenMetrics.inputTokens).toBe(120);
+
+        // Replacing the file with a directory changes its fingerprint and makes
+        // the stream fail, without changing the path the cache is keyed on.
+        fs.rmSync(transcriptPath);
+        fs.mkdirSync(transcriptPath);
+
+        const fallback = await getTranscriptAnalysis(transcriptPath, { includeSpeedMetrics: true });
+
+        expect(fallback.tokenMetrics.inputTokens).toBe(120);
+        expect(fallback.tokenMetrics.outputTokens).toBe(30);
+        expect(fs.existsSync(cacheFile)).toBe(true);
     });
 
     it('aggregates token totals and computes context length from the latest main-chain non-error entry', async () => {

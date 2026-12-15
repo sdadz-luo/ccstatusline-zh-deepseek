@@ -15,6 +15,7 @@ import {
     buildTranscriptOptionsKey,
     readCachedAgentIds,
     readCachedTranscriptAnalysis,
+    readFallbackTranscriptAnalysis,
     writeCachedTranscriptAnalysis
 } from '../transcript-cache';
 
@@ -105,6 +106,32 @@ describe('transcript cache', () => {
         fs.writeFileSync(transcript, '{"a":1}\n{"b":2}\n', 'utf8');
 
         expect(readCachedTranscriptAnalysis(transcript, OPTIONS_KEY)).toBeNull();
+    });
+
+    it('stores the caller snapshot so an append during the scan is not stamped as cached', () => {
+        const transcript = writeTranscript('snapshot.jsonl', '{"a":1}\n');
+        const before = fs.statSync(transcript);
+        const analysis = createAnalysis();
+
+        fs.appendFileSync(transcript, '{"b":2}\n', 'utf8');
+        writeCachedTranscriptAnalysis(transcript, OPTIONS_KEY, analysis, {
+            size: before.size,
+            mtimeMs: before.mtimeMs
+        });
+
+        expect(readCachedTranscriptAnalysis(transcript, OPTIONS_KEY)).toBeNull();
+    });
+
+    it('serves the last good analysis as a fallback after the transcript changes', () => {
+        const transcript = writeTranscript('fallback.jsonl', '{"a":1}\n');
+        const analysis = createAnalysis();
+        writeCachedTranscriptAnalysis(transcript, OPTIONS_KEY, analysis);
+
+        fs.appendFileSync(transcript, '{"b":2}\n', 'utf8');
+
+        expect(readCachedTranscriptAnalysis(transcript, OPTIONS_KEY)).toBeNull();
+        expect(readFallbackTranscriptAnalysis(transcript, OPTIONS_KEY)).toEqual(analysis);
+        expect(readFallbackTranscriptAnalysis(transcript, buildTranscriptOptionsKey({ includeSpeedMetrics: true }))).toBeNull();
     });
 
     it('misses after a referenced subagent transcript changes', () => {

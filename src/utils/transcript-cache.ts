@@ -22,6 +22,11 @@ interface SubagentFingerprint {
     mtimeMs: number;
 }
 
+export interface TranscriptCacheSnapshot {
+    size: number;
+    mtimeMs: number;
+}
+
 interface CachedTranscriptAnalysis {
     version: number;
     path: string;
@@ -102,8 +107,8 @@ function collectSubagentFingerprints(transcriptPath: string, agentIds: readonly 
     return fingerprints;
 }
 
-/** The cache entry for a transcript, when it exists and the transcript has not changed since. */
-function readCacheFile(transcriptPath: string, stat: fs.Stats): CachedTranscriptAnalysis | null {
+/** The cache entry for a transcript path, regardless of whether the transcript changed since. */
+function readCacheEntry(transcriptPath: string): CachedTranscriptAnalysis | null {
     try {
         const raw: unknown = JSON.parse(fs.readFileSync(getCacheFilePath(transcriptPath), 'utf8'));
         if (!isCachedTranscriptAnalysis(raw)) {
@@ -112,13 +117,22 @@ function readCacheFile(transcriptPath: string, stat: fs.Stats): CachedTranscript
         if (raw.path !== path.resolve(transcriptPath)) {
             return null;
         }
-        if (raw.size !== stat.size || raw.mtimeMs !== stat.mtimeMs) {
-            return null;
-        }
         return raw;
     } catch {
         return null;
     }
+}
+
+/** The cache entry for a transcript, when it exists and the transcript has not changed since. */
+function readCacheFile(transcriptPath: string, stat: fs.Stats): CachedTranscriptAnalysis | null {
+    const cache = readCacheEntry(transcriptPath);
+    if (!cache) {
+        return null;
+    }
+    if (cache.size !== stat.size || cache.mtimeMs !== stat.mtimeMs) {
+        return null;
+    }
+    return cache;
 }
 
 /**
@@ -141,6 +155,21 @@ export function readCachedTranscriptAnalysis(transcriptPath: string, optionsKey:
     } catch {
         return null;
     }
+}
+
+/**
+ * The last good analysis written for this transcript, even when the file has
+ * changed since. Used only as a fallback when a fresh scan fails, so a
+ * transient read error shows the previous values instead of zeroed defaults.
+ * Subagent fingerprints are deliberately ignored for the same reason: a
+ * slightly stale reading beats resetting every transcript-backed widget.
+ */
+export function readFallbackTranscriptAnalysis(transcriptPath: string, optionsKey: string): TranscriptAnalysis | null {
+    const cache = readCacheEntry(transcriptPath);
+    if (cache?.optionsKey !== optionsKey) {
+        return null;
+    }
+    return cache.analysis;
 }
 
 /**
@@ -196,14 +225,20 @@ function pruneCacheDir(): void {
     }
 }
 
-/** Records a completed scan so a repaint that finds the transcript unchanged can skip it. */
+/**
+ * Records a completed scan so a repaint that finds the transcript unchanged
+ * can skip it. A caller that scanned the file over time passes the snapshot it
+ * took before scanning, so an append during the scan cannot be stamped onto an
+ * analysis that did not read it.
+ */
 export function writeCachedTranscriptAnalysis(
     transcriptPath: string,
     optionsKey: string,
-    analysis: TranscriptAnalysis
+    analysis: TranscriptAnalysis,
+    snapshot?: TranscriptCacheSnapshot
 ): void {
     try {
-        const stat = fs.statSync(transcriptPath);
+        const stat = snapshot ?? fs.statSync(transcriptPath);
         const agentIds = Array.isArray(analysis.agentIds) ? analysis.agentIds : [];
         const cache: CachedTranscriptAnalysis = {
             version: CACHE_VERSION,

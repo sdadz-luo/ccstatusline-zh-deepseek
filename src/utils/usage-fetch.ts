@@ -455,6 +455,26 @@ function ensureCacheDirExists(): void {
     }
 }
 
+// Replace a cache file atomically so a render reading it while the detached
+// refresher writes sees either the old or the new complete file. A truncated
+// read parses as no cache and would surface as an error/default state in the
+// usage widgets until the next repaint.
+function writeCacheFileAtomically(targetPath: string, contents: string): void {
+    const tempPath = `${targetPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+    ensureCacheDirExists();
+    try {
+        fs.writeFileSync(tempPath, contents);
+        fs.renameSync(tempPath, targetPath);
+    } catch (error) {
+        try {
+            fs.rmSync(tempPath, { force: true });
+        } catch {
+            // Already renamed or never created.
+        }
+        throw error;
+    }
+}
+
 function setCachedUsageError(error: UsageError, now: number, maxAge = LOCK_MAX_AGE): UsageData {
     const errorData: UsageData = { error };
     cachedUsageData = errorData;
@@ -1269,8 +1289,7 @@ export async function fetchUsageData(options: FetchUsageDataOptions = {}): Promi
 
         // Save to cache
         try {
-            ensureCacheDirExists();
-            fs.writeFileSync(getUsageFilePath('json'), JSON.stringify({ ...usageData, tokenHash: cacheIdentity?.preferredHash, source }));
+            writeCacheFileAtomically(getUsageFilePath('json'), JSON.stringify({ ...usageData, tokenHash: cacheIdentity?.preferredHash, source }));
         } catch {
             // Ignore cache write errors
         }
@@ -1342,7 +1361,7 @@ function storeUsageAccountEntry(entry: UsageAccountEntry): void {
     try {
         ensureCacheDirExists();
         withCacheLock(USAGE_ACCOUNT_CACHE_FILE, () => {
-            fs.writeFileSync(USAGE_ACCOUNT_CACHE_FILE, JSON.stringify(withUsageAccountEntry(readUsageAccountEntries(), entry)));
+            writeCacheFileAtomically(USAGE_ACCOUNT_CACHE_FILE, JSON.stringify(withUsageAccountEntry(readUsageAccountEntries(), entry)));
         });
     } catch {
         // Not kept, so the next render looks it up again
