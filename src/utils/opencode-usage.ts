@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 import { loadClaudeSettingsSync } from './claude-settings';
 import type { UsageData } from './usage-types';
@@ -21,24 +21,24 @@ export const OPENCODE_USAGE_API_PATH = '/inference/go/v1/usage';
 // （$128.7 与 $125.2，且两窗口实测消耗比 0.685 ≈ 5%×20% : 3%×50% = 0.667）；
 // 若按「剩余」解释，两窗口解得 $6.77 与 $3.87，自相矛盾。
 const OpenCodeUsageWindowSchema = z.object({
-    status: z.string().nullable().optional(),
-    percent: z.number().nullable().optional(),
-    resetsAt: z.string().nullable().optional()
+    status: z.optional(z.nullable(z.string())),
+    percent: z.optional(z.nullable(z.number())),
+    resetsAt: z.optional(z.nullable(z.string()))
 });
 
 type OpenCodeUsageWindow = z.infer<typeof OpenCodeUsageWindowSchema>;
 
 const OpenCodeUsageResponseSchema = z.looseObject({
-    usage: z.looseObject({
-        rolling: OpenCodeUsageWindowSchema.nullable().optional(),
-        weekly: OpenCodeUsageWindowSchema.nullable().optional(),
-        monthly: OpenCodeUsageWindowSchema.nullable().optional()
-    }).nullable().optional()
+    usage: z.optional(z.nullable(z.looseObject({
+        rolling: z.optional(z.nullable(OpenCodeUsageWindowSchema)),
+        weekly: z.optional(z.nullable(OpenCodeUsageWindowSchema)),
+        monthly: z.optional(z.nullable(OpenCodeUsageWindowSchema))
+    })))
 });
 
 // auth.json 的 `opencode-go` 那条订阅 key 实测对 /usage 返回 403（读不了用量），
 // 同账号的 Zen key 才行，故只取 `opencode`。
-const OpenCodeAuthFileSchema = z.looseObject({ opencode: z.looseObject({ key: z.string().nullable().optional() }).nullable().optional() });
+const OpenCodeAuthFileSchema = z.looseObject({ opencode: z.optional(z.nullable(z.looseObject({ key: z.optional(z.nullable(z.string())) }))) });
 
 const OPENCODE_AUTH_FILE = path.join(os.homedir(), '.local', 'share', 'opencode', 'auth.json');
 

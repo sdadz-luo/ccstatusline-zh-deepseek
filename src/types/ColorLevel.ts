@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 // Schema for chalk color level
 export const ColorLevelSchema = z.union([

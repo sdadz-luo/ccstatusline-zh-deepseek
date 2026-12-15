@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 import { NumberFormatSchema } from './NumberFormat';
 import type { RenderContext } from './RenderContext';
@@ -8,22 +8,22 @@ import type { Settings } from './Settings';
 export const WidgetItemSchema = z.object({
     id: z.string(),
     type: z.string(),
-    color: z.string().optional(),
-    backgroundColor: z.string().optional(),
-    bold: z.boolean().optional(),
-    dim: z.union([z.boolean(), z.literal('parens')]).optional(),
-    numberFormat: NumberFormatSchema.optional(),
-    character: z.string().optional(),
-    rawValue: z.boolean().optional(),
-    customText: z.string().optional(),
-    customSymbol: z.string().optional(),
-    commandPath: z.string().optional(),
-    maxWidth: z.number().optional(),
-    preserveColors: z.boolean().optional(),
-    timeout: z.number().optional(),
-    merge: z.union([z.boolean(), z.literal('no-padding')]).optional(),
-    excludeFromAutoAlign: z.boolean().optional(),
-    metadata: z.record(z.string(), z.string()).optional()
+    color: z.optional(z.string()),
+    backgroundColor: z.optional(z.string()),
+    bold: z.optional(z.boolean()),
+    dim: z.optional(z.union([z.boolean(), z.literal('parens')])),
+    numberFormat: z.optional(NumberFormatSchema),
+    character: z.optional(z.string()),
+    rawValue: z.optional(z.boolean()),
+    customText: z.optional(z.string()),
+    customSymbol: z.optional(z.string()),
+    commandPath: z.optional(z.string()),
+    maxWidth: z.optional(z.number()),
+    preserveColors: z.optional(z.boolean()),
+    timeout: z.optional(z.number()),
+    merge: z.optional(z.union([z.boolean(), z.literal('no-padding')])),
+    excludeFromAutoAlign: z.optional(z.boolean()),
+    metadata: z.optional(z.record(z.string(), z.string()))
 });
 
 // Inferred types from Zod schemas

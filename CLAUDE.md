@@ -86,6 +86,7 @@ Additions over upstream powering the DeepSeek / opencode adaptations:
 - **opencode-usage.ts**: opencode go usage endpoint (`/inference/go/v1/usage`) — credential resolution and rolling/weekly/monthly window mapping
 - **usage-fetch.ts / usage-prefetch.ts**: usage source dispatch (Claude OAuth vs opencode) with per-source cache isolation; an expired cache is served immediately and refreshed by a detached process re-entering with `--internal-refresh-usage` (stale-while-revalidate), disabled in tests via `CCSTATUSLINE_DISABLE_USAGE_BACKGROUND_REFRESH=1`; cache files are replaced atomically (temp + rename)
 - **speed-metrics.ts / speed-window.ts**: output-speed statistics (session average and rolling windows)
+- **Zod Mini**: runtime schemas import `zod/mini` (functional `z.optional`/`z.nullable`/`z._default`/`z.catch`/`z.pipe` API) to keep validation out of the classic 683 KB Zod bundle
 - Trimmed widget set: only 18 widgets used by the local profile are kept (`model`, `thinking-effort`, tokens-input/output/cached/total, `cache-hit-rate`, `context-bar`, `session-cost`, `compaction-counter`, `git-origin-owner-repo`, `git-status`, `output-speed`, `skills`, `session-usage`, `weekly-usage`, `monthly-usage`, `reset-timer`) plus layout `separator`/`flex-separator`. The other 85 upstream widgets and their data paths/tests are removed; all removed type ids (including InputSpeed/TTFT and legacy `git-pr`) are listed in `REMOVED_WIDGET_TYPES` and dropped on load with adjacent separators merged. Fork-added widgets kept: OutputSpeed, MonthlyUsage.
 - SessionCost behaviour: time-of-use pricing (and the peak-hour red default color) activates only when the model id contains `deepseek` + `flash`; other models fall back to `cost.total_cost_usd` and stay green
 
@@ -110,20 +111,20 @@ All widgets must implement:
 - `getAllWidgetTypes()`: Returns all available widget types
 - `isKnownWidgetType()`: Validates if a type is registered
 
-**Available Widgets:**
-- Model, Version, OutputStyle, VoiceStatus - Claude Code metadata display
-- GitBranch, GitChanges, GitInsertions, GitDeletions, GitWorktree - Git repository status
-- TokensInput, TokensOutput, TokensCached, TokensTotal - Token usage metrics
-- ContextLength, ContextPercentage, ContextPercentageUsable - Context window metrics (uses dynamic model-based context windows: 1M for Sonnet 4.5 with [1m] suffix, 200k for all other models)
-- BlockTimer, SessionClock, SessionCost - Time and cost tracking
-- CurrentWorkingDir, TerminalWidth - Environment info
-- CustomText, CustomCommand - User-defined widgets
+**Available Widgets (18):**
+- Model, ThinkingEffort - core metadata
+- TokensInput, TokensOutput, TokensCached, TokensTotal, CacheHitRate - token and cache metrics
+- OutputSpeed - decoding speed
+- ContextBar - context usage bar
+- SessionCost, CompactionCounter, Skills - session metrics
+- GitStatus, GitOriginOwnerRepo - git status and origin remote
+- SessionUsage, WeeklyUsage, MonthlyUsage, BlockResetTimer (reset-timer) - usage windows and reset timer
 
 ## Key Implementation Details
 
 - **Cross-platform stdin reading**: Detects Bun vs Node.js environment and uses appropriate stdin API
 - **Token metrics**: Parses Claude Code transcript files (JSONL format) to calculate token usage
-- **Git integration**: Uses child_process.execSync to get current branch and changes
+- **Git integration**: Uses child_process.execSync for repo detection, porcelain status, and remote URLs (origin only)
 - **Terminal width management**: Three modes for handling width (full, full-minus-40, full-until-compact)
 - **Flex separators**: Special separator type that expands to fill available space
 - **Powerline mode**: Optional Powerline-style rendering with arrow separators

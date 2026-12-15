@@ -2,7 +2,7 @@ import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 import type { ClaudeSettings } from '../types/ClaudeSettings';
 import type { RenderContext } from '../types/RenderContext';
@@ -608,11 +608,11 @@ export async function setRefreshInterval(interval: number | null): Promise<void>
     await saveClaudeSettings(settings);
 }
 
-const VoiceConfigSchema = z.object({ enabled: z.boolean().optional() });
+const VoiceConfigSchema = z.object({ enabled: z.optional(z.boolean()) });
 
 const AutoCompactConfigSchema = z.object({
-    autoCompactEnabled: z.boolean().optional().catch(undefined),
-    autoCompactWindow: z.number().int().min(100000).max(1000000).optional().catch(undefined)
+    autoCompactEnabled: z.catch(z.optional(z.boolean()), undefined),
+    autoCompactWindow: z.catch(z.optional(z.int().check(z.gte(100000), z.lte(1000000))), undefined)
 });
 
 /** Read compaction fields independently so a layer can override just one field. */
@@ -743,7 +743,7 @@ export function getVoiceConfig(cwd: string = process.cwd()): { enabled: boolean 
     return anyFileExisted ? { enabled: false } : null;
 }
 
-const SandboxConfigSchema = z.object({ enabled: z.boolean().optional() });
+const SandboxConfigSchema = z.object({ enabled: z.optional(z.boolean()) });
 
 function tryReadSandboxLayer(filePath: string): { fileExisted: boolean; enabled: boolean | undefined } {
     let content: string;
@@ -799,8 +799,8 @@ export function getSandboxConfig(cwd: string = process.cwd()): { enabled: boolea
 }
 
 const RemoteSessionFileSchema = z.object({
-    sessionId: z.string().optional(),
-    bridgeSessionId: z.string().nullable().optional()
+    sessionId: z.optional(z.string()),
+    bridgeSessionId: z.optional(z.nullable(z.string()))
 });
 
 /**

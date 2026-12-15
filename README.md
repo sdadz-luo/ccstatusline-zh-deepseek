@@ -70,7 +70,7 @@ sirmalloc/ccstatusline            英文原版
 
 ## 🔧 本 Fork 的改动
 
-相对汉化版 **v2.2.37**，本仓库在其之上叠加 14 处适配改动（上游增量以 squash 合入，下表「提交」列为各改动的原始提交）：
+相对汉化版 **v2.2.37**，本仓库在其之上叠加 15 处适配改动（上游增量以 squash 合入，下表「提交」列为各改动的原始提交）：
 
 | #  | 改动                                                          | 提交      | 生效条件 |
 | -- | ------------------------------------------------------------- | --------- | -------- |
@@ -88,6 +88,7 @@ sirmalloc/ccstatusline            英文原版
 | 12 | opencode 用量接口改打官方现推的 **`/inference/go` 前缀**，防旧前缀静默退役 | `15cc8a6` | `ANTHROPIC_BASE_URL` 含 `opencode.ai` |
 | 13 | 状态栏渲染**缓存优先**：transcript 分析落盘缓存、usage 过期时后台刷新、git 命令并行预取 | `6979b45` | 始终生效 |
 | 14 | **精简 fork**：只保留当前配置使用的 18 个组件，移除 85 个未用组件及只服务它们的数据路径；组件编辑器移出渲染路径（状态栏渲染不再加载 Ink / React）；修复刷新时缓存竞态 | `641edac` 等 | 始终生效 |
+| 15 | **Zod 迁移到 `zod/mini`**：运行时 schema 改用函数式 Mini API，完整 Zod 分包约 683 KB → 约 82 KB | 本次 | 始终生效 |
 
 第 1–5、9、11、12 处的原理、口径与已知限制见 [DeepSeek 适配](#-deepseek-适配)，第 13 处见 [性能优化](#-性能优化)。另外两处补充说明：
 
@@ -133,7 +134,7 @@ sirmalloc/ccstatusline            英文原版
 
 ### 代理 token 去重
 
-部分第三方代理会把同一次 API 调用拆成 thinking / text / tool_use 等多条分块记录写入 transcript，且每条都携带完整的 usage。上游逐条累加，会让输入、输出、缓存 token 虚高数倍。本 Fork 改为按 `message.id` 去重后再累加；速度类组件（输出 / 总速度）也按 `message.id` 把一次调用只计作一个请求。
+部分第三方代理会把同一次 API 调用拆成 thinking / text / tool_use 等多条分块记录写入 transcript，且每条都携带完整的 usage。上游逐条累加，会让输入、输出、缓存 token 虚高数倍。本 Fork 改为按 `message.id` 去重后再累加；输出速度组件也按 `message.id` 把一次调用只计作一个请求。
 
 ### 速度口径（末块终点 + 扣除首字延迟）
 
@@ -178,7 +179,8 @@ Task 工具派生的子代理，其记录位于 `subagents/` 目录下，不在�
 
 状态栏每次刷新都由 Claude Code 新起一个进程，耗时集中在进程启动、transcript 解析与网络等待。本 Fork 做了以下缓存、调度与体积优化，对保留组件的行为透明：
 
-- **精简组件与编辑器拆包**：只保留 18 个组件，且把组件编辑器移到 `src/tui/editors/`（仅 TUI 交互模式按需加载）。状态栏主渲染路径静态 JS 从约 **2.42 MB** 降到约 **1.22 MB**（入口 50 KB → 26 KB，核心分包 1.69 MB → 0.51 MB；Ink / React 只在 TUI 分包加载）。
+- **精简组件与编辑器拆包**：只保留 18 个组件，且把组件编辑器移到 `src/tui/editors/`（仅 TUI 交互模式按需加载）。状态栏主渲染路径静态 JS 从约 **2.42 MB** 降到约 **0.62 MB**（入口 50 KB → 26 KB，核心分包 1.69 MB → 0.51 MB；Ink / React 只在 TUI 分包加载）。
+- **Zod 迁移到 `zod/mini`**：所有运行时 schema 改用函数式 Mini API，原来的 Zod 完整分包约 683 KB 降到约 82 KB，校验行为由现有配置/状态解析测试覆盖。
 - **transcript 分析落盘缓存**：按 transcript 的路径、大小与修改时间（含其引用的子代理文件）缓存分析结果，文件未变化时直接复用，空闲刷新省约 95ms；agentId 收集并入主扫描，子代理统计不再二次全量扫主文件；扫描失败不落盘并回退上次成功分析，缓存按扫描前快照写入，避免刷新竞态显示默认值。
 - **usage 缓存过期时后台刷新**：缓存超过 180 秒后先返回旧值，由 detached 进程刷新，避免过期那一刻的同步网络等待（本机实测约 820ms）；数据最多滞后一个刷新周期；缓存文件用临时文件 + rename 原子替换，避免读到半截 JSON 显示超时占位。
 - **git 命令并行预取**：状态栏所需的 `rev-parse` / `status` / `remote get-url` 在渲染前并行预热，git 缓存冷启动由约 489ms 降至 401ms。
@@ -224,7 +226,7 @@ git clone https://github.com/sdadz-luo/ccstatusline-zh-deepseek.git
 cd ccstatusline-zh-deepseek
 
 bun install      # 需要 Bun：ink@6.2.0 的补丁走 Bun 的 patchedDependencies，npm / pnpm 不会打上
-bun run build    # 产出 dist/ccstatusline.js（约 3.3 MB，Node 14+ 可运行）
+bun run build    # 产出 dist/（入口 + 分包，约 2.8 MB，Node 14+ 可运行）
 ```
 
 把产物放到一个固定目录即可，不必装成全局命令：
@@ -442,7 +444,7 @@ bun test
 | 步骤                     | 结果                                                                              |
 | ------------------------ | --------------------------------------------------------------------------------- |
 | `bun install`            | ✅ 572 个包，约 1 分钟（含 ink 补丁）                                             |
-| `bun run build`          | ✅ 产出 `dist/ccstatusline.js`（3.31 MB），版本占位符被替换为 package.json 的版本 |
+| `bun run build`          | ✅ 产出 `dist/`（约 2.8 MB；入口 `ccstatusline.js` 约 25 KB），版本占位符被替换为 package.json 的版本 |
 | `node dist/ccstatusline.js`（管道喂 `scripts/payload.example.json`） | ✅ 正常渲染中文状态栏，无配置时写入一份默认 settings.json |
 | `bun run lint`           | ✅ 通过                                                                           |
 | `bun test`               | ⚠️ 2389 项中 2358 通过、22 跳过、9 项失败（均为 Windows 环境既有基线失败） |

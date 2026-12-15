@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 // Decimal-rendering styles for numeric widgets:
 //   precise - fixed decimal places, trailing zeros kept ("1.0M"); today's default
@@ -16,18 +16,18 @@ export type NumberKind = (typeof NUMBER_KINDS)[number];
 // A precision override. Both fields optional; an empty format means "use the
 // formatter's built-in baseline", i.e. current output.
 export const NumberFormatSchema = z.object({
-    style: z.enum(NUMBER_STYLES).optional(),
-    decimals: z.number().int().min(0).max(6).optional()
+    style: z.optional(z.enum(NUMBER_STYLES)),
+    decimals: z.optional(z.int().check(z.gte(0), z.lte(6)))
 });
 export type NumberFormat = z.infer<typeof NumberFormatSchema>;
 
 // Optional global precision, keyed by number kind. A kind set here wins over any
 // per-widget value (same precedence as overrideForegroundColor / globalBold).
 export const GlobalNumberFormatSchema = z.object({
-    token: NumberFormatSchema.optional(),
-    speed: NumberFormatSchema.optional(),
-    percent: NumberFormatSchema.optional(),
-    memory: NumberFormatSchema.optional(),
-    cost: NumberFormatSchema.optional()
+    token: z.optional(NumberFormatSchema),
+    speed: z.optional(NumberFormatSchema),
+    percent: z.optional(NumberFormatSchema),
+    memory: z.optional(NumberFormatSchema),
+    cost: z.optional(NumberFormatSchema)
 });
 export type GlobalNumberFormat = z.infer<typeof GlobalNumberFormatSchema>;

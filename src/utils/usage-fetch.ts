@@ -10,7 +10,7 @@ import * as fs from 'node:fs';
 import * as https from 'node:https';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 import { getClaudeConfigDir } from './claude-settings';
 import { isExcludedFromProxy } from './no-proxy';
@@ -108,39 +108,39 @@ const WINDOW_RESET_FIELD_SENTINELS: Partial<Record<UsageDataField, UsageDataFiel
 };
 
 const UsageCredentialsSchema = z.object({
-    claudeAiOauth: z.object({
-        accessToken: z.string().nullable().optional(),
-        refreshToken: z.string().nullable().optional()
-    }).optional()
+    claudeAiOauth: z.optional(z.object({
+        accessToken: z.optional(z.nullable(z.string())),
+        refreshToken: z.optional(z.nullable(z.string()))
+    }))
 });
 const UsageLockErrorSchema = z.enum(['timeout', 'rate-limited', 'parse-error']);
 const UsageLockSchema = z.object({
     blockedUntil: z.number(),
-    error: UsageLockErrorSchema.optional()
+    error: z.optional(UsageLockErrorSchema)
 });
 
 const CachedUsageDataSchema = z.object({
-    sessionUsage: z.number().nullable().optional(),
-    sessionResetAt: z.string().nullable().optional(),
-    weeklyUsage: z.number().nullable().optional(),
-    weeklyResetAt: z.string().nullable().optional(),
+    sessionUsage: z.optional(z.nullable(z.number())),
+    sessionResetAt: z.optional(z.nullable(z.string())),
+    weeklyUsage: z.optional(z.nullable(z.number())),
+    weeklyResetAt: z.optional(z.nullable(z.string())),
     // Only the opencode gateway reports a monthly window.
-    monthlyUsage: z.number().nullable().optional(),
-    monthlyResetAt: z.string().nullable().optional(),
-    error: z.string().nullable().optional()
+    monthlyUsage: z.optional(z.nullable(z.number())),
+    monthlyResetAt: z.optional(z.nullable(z.string())),
+    error: z.optional(z.nullable(z.string()))
 });
 
 const CachedTokenHashSchema = z.object({
-    tokenHash: z.string().optional(),
+    tokenHash: z.optional(z.string()),
     // Which usage backend wrote the cache; absent in caches that predate the
     // opencode source, which can only have come from the Claude path.
-    source: z.string().optional()
+    source: z.optional(z.string())
 });
 
-const UsageApiBucketSchema = z.looseObject({
-    utilization: z.number().nullable().optional(),
-    resets_at: z.string().nullable().optional()
-}).nullable().optional();
+const UsageApiBucketSchema = z.optional(z.nullable(z.looseObject({
+    utilization: z.optional(z.nullable(z.number())),
+    resets_at: z.optional(z.nullable(z.string()))
+})));
 
 type UsageApiBucket = z.infer<typeof UsageApiBucketSchema>;
 
@@ -150,9 +150,9 @@ type UsageApiBucket = z.infer<typeof UsageApiBucketSchema>;
 // scope.model.display_name. Only the fields this module reads are declared;
 // loose-object passes everything else through without failing validation.
 const UsageApiLimitSchema = z.looseObject({
-    kind: z.string().nullable().optional(),
-    percent: z.number().nullable().optional(),
-    resets_at: z.string().nullable().optional()
+    kind: z.optional(z.nullable(z.string())),
+    percent: z.optional(z.nullable(z.number())),
+    resets_at: z.optional(z.nullable(z.string()))
 });
 
 type UsageApiLimit = z.infer<typeof UsageApiLimitSchema>;
@@ -160,7 +160,7 @@ type UsageApiLimit = z.infer<typeof UsageApiLimitSchema>;
 const UsageApiResponseSchema = z.looseObject({
     five_hour: UsageApiBucketSchema,
     seven_day: UsageApiBucketSchema,
-    limits: z.array(UsageApiLimitSchema).nullable().optional()
+    limits: z.optional(z.nullable(z.array(UsageApiLimitSchema)))
 });
 
 // Exposed only so usage-fetch.test.ts can assert schema/registry parity (see
@@ -204,7 +204,7 @@ function getUsageApiLimitResetAt(limit: UsageApiLimit | undefined): string | und
     return limit && !isPlaceholderUsageApiLimit(limit) ? limit.resets_at ?? undefined : undefined;
 }
 
-function parseJsonWithSchema<T>(rawJson: string, schema: z.ZodType<T>): T | null {
+function parseJsonWithSchema<T>(rawJson: string, schema: z.ZodMiniType<T>): T | null {
     try {
         const parsed = schema.safeParse(JSON.parse(rawJson));
         return parsed.success ? parsed.data : null;
